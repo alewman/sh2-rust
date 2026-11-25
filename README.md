@@ -69,16 +69,19 @@ in [docs/status.md](docs/status.md)):
 | --- | --- | --- |
 | 0 | the decode table regenerated; every table entry of all 65,536 encodings, 30 classes, 512 on-chip addresses | identical |
 | 1 | the reference's 16,600-case corpus natively against its expected results, and each case's bus CRC | 16,600 / 16,600; identical |
-| 2 | four MAME 0.285 32X traces (129 M instructions) replayed to the end; the first 300,000 instructions of each in bus lockstep | the reference's counts exactly; identical |
+| 2 | four MAME 0.285 32X traces (129 M instructions) replayed to the end (two also with the cache on); the first 2,000,000 instructions of each in bus lockstep | the reference's counts exactly; identical |
 | 3 | every PM section 7 figure of the reference's tests (as drawn and real) and its other pipeline programs | 263 scenarios identical |
 | 4 | the write buffer, the CCR purge, 32xspd's loop, 160 DN loops and the purge values | 168 scenarios identical |
-| 5 | seeded fuzz: every form, every module, SDRAM and refresh, DMA, interrupts, resets, save states | 40 scenarios identical |
-| 6 | seeded one-line faults | see docs/status.md |
+| 5 | seeded fuzz (every form, every module, SDRAM and refresh, DMA, interrupts, resets, save states) and 43 edge scenarios | 80 + 43 scenarios identical |
+| 6 | 93 seeded one-line faults | 89 of 89 counted caught (4 equivalent) |
 
 ## Speed (one core, this transcription, not optimised)
 
-See docs/status.md: the reference's harness_speed loop natively and as wasm32 under
-Node, with the machine's load. Cleverness belongs in a future `sh2-rust-fast`.
+The reference's harness_speed loop at load ~80 on 32 cores (docs/status.md has the
+table): **37-45 M SH-2 instructions/s natively** (23-41 M on the 32X's SDRAM bus), **20-26 M
+as wasm32 under Node**. The 32X's pair needs about 90 M/s: this interpreter gives a
+quarter to a half of it natively and a quarter in the browser. Cleverness belongs in a
+future `sh2-rust-fast` (and, by these numbers, a turbo with block caching or recompilation).
 
 ## Running
 

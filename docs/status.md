@@ -3,9 +3,9 @@
 
 **Reference:** sh2-python `0d61a66f2516a596a3c874e1dae79c79347e4ff3` (its main on
 2026-11-25), checked by every rung (`scripts/env.sh`: `SH2_PYTHON_PIN`; a different
-HEAD or a modified src/ tests/ validation/ refuses to judge). **Measured at:** sh2-rust
-`e62817b` and later commits on 2026-11-25 (the counts below did not change between
-them); the machine shared, load average 75-105 on 32 cores throughout.
+HEAD or a modified src/ tests/ validation/ refuses to judge). **Measured at:** sh2-rust commits `e62817b` to `b81c7aa` on
+2026-11-25: `src/` is the same in all of them (only scenarios, scripts and docs moved,
+and `doctest = false`); the machine shared, load average 75-105 on 32 cores throughout.
 
 The gate is `scripts/ladder.sh` (rungs 0-5 and the speed report; `FAULTS=1` adds rung
 6). The reference's outputs are cached under `external/reference-cache/<pin>/`, keyed by
@@ -21,8 +21,8 @@ scenario and driver; a cold run makes them in about 30 minutes at that load (PyP
 | 2 | `scripts/rung2.sh` | the four MAME 0.285 traces replayed to the end (the reference's replay.py, transcribed); the first 2,000,000 instructions of each in bus lockstep | the reference's counts exactly (below); 4 / 4 identical (6.72-6.92 M bus callbacks each) |
 | 3 | `scripts/rung3.sh` | every figure of the reference's tests/test_pipeline.py (109, as drawn and real), its other pipeline programs, the speed loop | 263 scenarios identical (42,088 trace lines) |
 | 4 | `scripts/rung4.sh` | tests/test_rung4.py's write-buffer and CCR-purge programs, 32xspd's loop, the 160 runnable DN P2 loops (both samples), DN's purge values | 168 scenarios identical (1.84 M steps) |
-| 5 | `SEED=1 scripts/rung5.sh`, `SEED=2 ...` | seeded fuzz, 40 scenarios a seed, 3,000 steps each | 80 scenarios identical (241,739 steps, 658,627 bus cycles: 11,128 fills, 11,066 refreshes, 1,581 DMA, 470 vector fetches, 142 SCI bytes, 20 FTOA/FTOB changes, 1,178 WDTOVF) |
-| 6 | `python3 scripts/seeded_faults.py` | one-line faults (see below) | see below |
+| 5 | `SEED=1 scripts/rung5.sh`, `SEED=2 ...` | seeded fuzz, 40 scenarios a seed, 3,000 steps each, and (with seed 1) the 43 edge scenarios: address-error and odd-space paths, held-off interrupts, external vectors, NMI, SLEEP, DIVU overflow, every register-only ALU/shift/multiply form over boundary operands, MAC saturation, the LRU after a purge, an on-chip register sweep | 80 fuzz + 43 edge scenarios identical (241,739 steps, 658,627 bus cycles: 11,128 fills, 11,066 refreshes, 1,581 DMA, 470 vector fetches, 142 SCI bytes, 20 FTOA/FTOB changes, 1,178 WDTOVF) |
+| 6 | `python3 scripts/seeded_faults.py` | 93 one-line faults across every file of src/ | 89 of 89 counted caught; 4 equivalent mutants noted (below) |
 
 ## Rung 2: the MAME replays
 
@@ -48,11 +48,74 @@ BC Racers 30,164,032 instructions, the same 58 C12 events, nothing else (190 s);
 Knuckles' Chaotix and Virtua Racing Deluxe were not run with the cache (nor were they in
 the reference).
 
+## Rung 6: seeded faults
+
+`scripts/seeded_faults.py`: 93 one-line faults (an off-by-one, a swapped case, a dropped
+line, a wrong constant) in the scheduler, the core, every instruction family, the cache,
+BSC, INTC, DMAC, DIVU, FRT, WDT, SCI, UBC, power, the composition and the disassembler,
+each built in a copy with fresh timestamps and judged by the rungs in order of cost.
+
+- **First run** (91 faults, before the edge family): 79 caught. Of the 12 missed, 4 are
+  equivalent mutants and 8 were real blind spots: execution from on-chip space; a DMA
+  write behind a buffered CPU store when the DMA reads no external memory first; ADDC's
+  carry at exactly 2^32 - 1 and SUBV at exactly -2^31; CMP/STR's top byte; the LRU after
+  a CCR purge; the associative purge (an edge program that was wrong); a VCR's top bit.
+  Random programs and register values never reached them.
+- **The blind spots closed:** the edge family (rung 5) was written for them; the 8, two
+  replacement faults for the equivalents, and every fault first caught at rung 5 while the
+  edge family's reference traces were being rebuilt were judged again: 32 of 32.
+- **Result:** 89 of 89 counted faults caught. First catches: cargo test 4, rung 0 8,
+  rung 1 20, rung 3 10, rung 4 5, rung 5 42 (rung 2's MAME prefix is never the first: the
+  cheaper rungs catch everything it would).
+- **Equivalent (noted, not counted):** MOV.L @Rm+,Rm's guarded increment (the load
+  overwrites Rm); BSRF writing PR before reading Rm (PR is not a general register); the
+  UBC answering unmapped bytes (they can never be written); the modules' reset order
+  reversed (by analysis, what the resets compute in between is recomputed after them; not
+  proven).
+
 ## Speed
 
-See "Speed" in the report section of README.md; the numbers with their load are below.
+Instructions per second on one core, `scripts/speed.sh` (release, best of 5 runs of
+20,000,000 instructions, at sh2-rust `b81c7aa`, 2026-11-25), **load average 79-83 on 32
+cores** (other agents' work; the CPU-time column is the better estimate, ±2 % from its
+10 ms ticks):
+
+| Workload | Wall, best | CPU time, best | States per instruction |
+| --- | ---: | ---: | ---: |
+| the reference's `harness_speed` loop, cache off | 37.1 M | 42.6 M | 1.891 |
+| the same, cache on | 45.3 M | 45.5 M | 1.333 |
+| the same loop on the 32X's bus (SDRAM + refresh, 16-bit area 0), cache off | 22.6 M | 23.0 M | 4.200 |
+| the same, cache on | 32.2 M | 40.8 M | 1.333 |
+| wasm32 under Node 22.19 (V8 12.4), cache off | 21.3 M | | 1.891 |
+| wasm32 under Node, cache on | 19.6 M | | 1.333 |
+
+An earlier wasm run at load ~84 gave 25.7 M / 25.9 M (off / on): the browser's figure is
+20-26 M. The reference on the same loop: PyPy about 0.1 M, CPython about 0.2 M
+(its docs/validation.md). The loop is tight and runs from the cache; real 32X code (more
+misses, SDRAM bursts, the slave's contention) will sit nearer the 32X-bus rows.
+
+**Against the 32X:** about 1.5 M SH-2 instructions a frame for the pair at 60 fps is
+90 M a second. One core of this interpreter gives 23-45 M natively (a quarter to a half)
+and about 20-26 M as wasm (a quarter), before the 68000, the VDPs and the board. The
+pair is one domain (charter, "Domains and channels"), so threads help only around it.
+The family's `-fast` forks have won x1.4-x1.9 over their transcriptions; that would bring
+native near 60-80 M and the browser near 40-50 M. So the browser, and probably native
+with the rest of the board, needs more than a threaded interpreter: block caching or
+recompilation in a turbo tier (proposals/2026-11-jit.md), or both SH-2s at instruction
+level. Measured here: the interpreter only; the rest is an estimate.
 
 ## Not transcribed
 
 The reference's `debug.py`, `trace.py`, `console.py`, `__main__.py` (tools); the lockstep
 has its own trace format (scripts/reference_trace.py).
+
+## Where to pick up
+
+- The reference's `debug.py`/`console.py`/`trace.py` are not transcribed (tools).
+- Upstream requests R1 (fresh-console save states lose the cache) and R2 (an unaligned
+  DMA from the data array raises) in docs/requests.md: when sh2-python fixes them, repin
+  (`SH2_PYTHON_PIN`), move the reference cache aside (its directory is keyed by the pin,
+  so nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
+- Not run: the cache-on replays of Knuckles' Chaotix and Virtua Racing Deluxe (the
+  reference did not run them either); a quiet-machine speed measurement; the A/B layout
+  method (that is `-fast`'s, with its scripts/ab.sh).
