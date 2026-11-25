@@ -162,7 +162,12 @@ def apply(worker: Path, fault: tuple | None) -> None:
 
 
 def run(cmd: list, env: dict) -> bool:
-    return subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    """Whether ``cmd`` passes; one that runs away (an hour) fails, so it catches."""
+    try:
+        result = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3600)
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0
 
 
 def judge(worker: Path, label: str) -> str | None:
@@ -188,7 +193,7 @@ def judge(worker: Path, label: str) -> str | None:
     for rung in ("rung 3", "rung 4", "rung 5"):
         if not run([str(scripts / f"rung{rung[-1]}.sh")], env):
             return rung
-    if not run([str(scripts / "rung2.sh")], {**env, "BIN": str(release), "FULL": "0"}):
+    if not run([str(scripts / "rung2.sh")], {**env, "BIN": str(release), "FULL": "0", "PREFIX": "300000"}):
         return "rung 2 prefix"
     return None
 

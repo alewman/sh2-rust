@@ -5,7 +5,8 @@
 # the transcription of the reference's validation/rung2/replay.py: register-exact to the
 # end, with the reference's counts (sh2-python docs/validation.md, rung 2: instructions,
 # interrupts injected, MAME-attributed differences, first difference none). Then the
-# lockstep: the first PREFIX (default 300,000) instructions of each on both cores, a CRC
+# lockstep: the first PREFIX (default 2,000,000: the 32X boot ROM's first 300,000 are the
+# same in every cart) instructions of each on both cores, a CRC
 # of every bus cycle per 100,000 callbacks identical (scripts/replay_trace.py, cached).
 # FULL=0 skips the full replays (the seeded faults use the prefix only).
 set -euo pipefail
@@ -16,7 +17,7 @@ mkdir -p "$CACHE"
 if [ -z "${BIN:-}" ]; then build; BIN="$ROOT/target/release"; fi
 OUT=${OUT:-"$ROOT/external/ours/main"}
 mkdir -p "$OUT"
-PREFIX=${PREFIX:-300000}
+PREFIX=${PREFIX:-2000000}
 status=0
 logs=$(ls "$SH2_MAME_TRACES"/bus-*/master.log 2>/dev/null || true)
 if [ -z "$logs" ]; then echo "rung 2: no MAME traces in $SH2_MAME_TRACES (skipped)"; exit 0; fi

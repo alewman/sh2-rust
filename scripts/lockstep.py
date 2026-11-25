@@ -82,7 +82,12 @@ def rust_traces(scenarios: list[Path], binary: Path, out: Path, jobs: int) -> No
     out.mkdir(parents=True, exist_ok=True)
 
     def run(group: list[Path]) -> int:
-        result = subprocess.run([*NICE, str(binary), str(out), *map(str, group)], capture_output=True, text=True)
+        try:
+            result = subprocess.run([*NICE, str(binary), str(out), *map(str, group)], capture_output=True,
+                                    text=True, timeout=600)  # fmt: skip
+        except subprocess.TimeoutExpired:
+            sys.stderr.write("the Rust side ran away (10 minutes)\n")
+            return 1
         if result.returncode:
             sys.stderr.write(result.stderr[-2000:])
         return result.returncode
