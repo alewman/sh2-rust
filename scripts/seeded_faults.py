@@ -129,8 +129,22 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("STS is not interrupt-blocking", "cpu.rs", "pub const INTERRUPT_DISABLING: [&str; 8] = [\"LDC\", \"LDC.L\", \"STC\", \"STC.L\", \"LDS\", \"LDS.L\", \"STS\", \"STS.L\"];", "pub const INTERRUPT_DISABLING: [&str; 7] = [\"LDC\", \"LDC.L\", \"STC\", \"STC.L\", \"LDS\", \"LDS.L\", \"STS.L\"];"),
     ("a byte split writes low byte first", "module.rs", "write8(address.wrapping_add(offset), (((value as u64) >> (8 * (count - 1 - offset))) & 0xFF) as u32);", "write8(address.wrapping_add(offset), (((value as u64) >> (8 * offset)) & 0xFF) as u32);"),
     ("a restored state keeps the old SR bits", "cpu.rs", "        self.sr = state.sr & SR_MASK;\n        self.gbr = state.gbr;", "        self.gbr = state.gbr;"),
+    # Replacements for two equivalent mutants found by the first run (40: MOV.L @Rm+,Rm's
+    # increment is overwritten by the load; 43: PR is not a general register), kept above
+    # as recorded and not counted.
+    ("MOV.B @Rm+ steps Rm by 2", "transfer.rs", "self.r[m] = self.r[m].wrapping_add(1);", "self.r[m] = self.r[m].wrapping_add(2);"),
+    ("JSR saves the slot's address", "branch.rs", "self.pr = self.pc.wrapping_add(2);", "self.pr = self.pc;"),
     ("the disassembler prints GBR byte displacements in four digits", "disasm.rs", "let shown = if scale == 1 { format!(\"${value:02X}\") } else { format!(\"${value:04X}\") };", "let shown = format!(\"${value:04X}\");"),
 )  # fmt: skip
+
+# Faults whose change no program can observe (methodology: noted, not counted).
+EQUIVALENT = {
+    "MOV.L @Rm+,Rm increments too": "the load writes Rm after the increment: R[n] = value overwrites it",
+    "BSRF writes PR before reading Rm": "PR is not one of R0-R15, so reading Rm after writing PR reads the same value",
+    "the UBC answers unmapped bytes": "an unmapped byte is never written (write8 checks the map), so it reads 0 either way",
+    "the INTC resets before the cache": "by analysis: what the resets compute between them (INTC.update, the BSC's "
+    "reschedule) reset() recomputes after them (onchip_level = 0, _reschedule); not proven",
+}
 
 RUNGS = ("cargo test", "rung 0", "rung 1", "rung 3", "rung 4", "rung 5", "rung 2 prefix")
 
@@ -238,6 +252,10 @@ def main() -> int:
         t.start()
     for t in threads:
         t.join()
+    for n in list(results):
+        if FAULTS[n - 1][0] in EQUIVALENT and not results[n]:
+            print(f"{n:3} {FAULTS[n - 1][0]}: equivalent ({EQUIVALENT[FAULTS[n - 1][0]]}), not counted")
+            del results[n]
     caught = sum(1 for v in results.values() if v)
     by_rung: dict[str, int] = {}
     for v in results.values():

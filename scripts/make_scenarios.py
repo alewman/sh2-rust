@@ -336,7 +336,8 @@ def edges_family(out: Path) -> int:
                              {1: 0x40000100}, [["r", 1, 0x40000100]]),
         "spaces": ([0x6512, 0x6612, 0x6711, 0x2522, 0x6812, 0x2321, 0x6932, nop, nop],
                    {1: 0x60000040, 2: 0xA0000000, 3: 0xC0000010}, [["write", 0xFFFFFE92, 8, 0x01]]),
-        "purge-write": ([0x6212, 0x2322, 0x6412, nop], {1: 0x06000300, 2: 0x46000300, 3: 0x1234}, [["write", 0xFFFFFE92, 8, 0x01]]),
+        # MOV.L @R1,R5 (cached); MOV.L R3,@R2 (an associative purge of that line); MOV.L @R1,R4 (a miss)
+        "purge-write": ([0x6512, 0x2232, 0x6412, nop], {1: 0x06000300, 2: 0x46000300, 3: 0x1234}, [["write", 0xFFFFFE92, 8, 0x01]]),
         "tas-spaces": ([0x411B, 0x421B, 0x431B, 0x441B, nop], {1: 0xFFFFFE92, 2: 0xC0000000, 3: 0x60000000, 4: 0x06000400}, []),
         "tas-cached": ([0x6142, 0x441B, 0x6142, nop], {4: 0x06000400}, [["write", 0xFFFFFE92, 8, 0x01]]),
         "two-way-ram": ([0x2122, 0x6312, nop], {1: 0xC0000010, 2: 0x5A5A}, [["write", 0xFFFFFE92, 8, 0x09]]),
@@ -361,6 +362,24 @@ def edges_family(out: Path) -> int:
                                            ["write", 0xFFFFFF04, 32, 0x80000000], ["read", 0xFFFFFF14, 32], ["read", 0xFFFFFF10, 32],
                                            ["write", 0xFFFFFF00, 32, 0xFFFFFFFF], ["write", 0xFFFFFF10, 32, 0x80000000],
                                            ["write", 0xFFFFFF14, 32, 0], ["read", 0xFFFFFF14, 32]]),
+        # A DMA write behind the CPU's buffered write: a source that is not external memory
+        # (an on-chip register, the data array) so no DMA read waits first; rung 6 found it.
+        "dma-onchip-after-store": ([0x2122, 0x2122, nop, 0x2122, nop, nop], {1: 0x00000400, 2: 0x11223344},
+                                   [["write", 0xFFFFFF80, 32, 0xFFFFFE00], ["write", 0xFFFFFF84, 32, 0x06000600],
+                                    ["write", 0xFFFFFF88, 32, 6], ["write", 0xFFFFFF8C, 32, 0x4201],
+                                    ["write", 0xFFFFFFB0, 32, 1]]),
+        "dma-array-after-store": ([0x2122, nop, 0x2122, nop], {1: 0x00000400, 2: 0x55667788},
+                                  [["cache_put", 0, 32, 0xCAFEF00D], ["write", 0xFFFFFF90, 32, 0xC0000000],
+                                   ["write", 0xFFFFFF94, 32, 0x00000500], ["write", 0xFFFFFF98, 32, 4],
+                                   ["write", 0xFFFFFF9C, 32, 0x0A01], ["write", 0xFFFFFFB0, 32, 1]]),
+        # Which way a refill takes after a purge (the LRU is cleared too, HM 8.4.6), read
+        # back through the address array; rung 6 found it.
+        "lru-after-purge": ([0x0009], {},
+                            [["write", 0xFFFFFE92, 8, 0x01]]
+                            + [["read", 0x06000000 + 0x400 * k, 32] for k in (0, 1, 2, 0, 3, 1, 4)]
+                            + [["write", 0xFFFFFE92, 8, 0x11]]
+                            + [["read", 0x06000000 + 0x400 * k, 32] for k in (5, 6)]
+                            + sum(([["write", 0xFFFFFE92, 8, 0x01 | w << 6], ["read", 0x60000000, 32]] for w in range(4)), [])),
         "module-sizes": ([nop], {}, [["read", 0xFFFFFF40, 16], ["write", 0xFFFFFF40, 16, 0x1234], ["read", 0xFFFFFF40, 32],
                                      ["read", 0xFFFFFE80, 16], ["write", 0xFFFFFE80, 8, 0xA5], ["read", 0xFFFFFFE2, 16],
                                      ["write", 0xFFFFFFE0, 16, 0x0001], ["read", 0xFFFFFE91, 8], ["write", 0xFFFFFE91, 8, 0xFF],
@@ -370,9 +389,99 @@ def edges_family(out: Path) -> int:
     }  # fmt: skip
     for name, (ws, regs, extra) in cases.items():
         write(out, f"edge-{name}", edge_scenario(ws + [nop] * 4, regs, extra))
+    # Every on-chip address written with all ones and all zeros at its legal sizes and read
+    # back: the registers' masks (rung 6 found a VCR bit no other scenario wrote).
+    sweep: list = []
+    for address in range(0xFFFFFE00, 0xFFFFFF00):
+        for value in (0xFF, 0x00):
+            sweep += [["write", address, 8, value], ["read", address, 8]]
+    for address in range(0xFFFFFE00, 0xFFFFFF00, 2):
+        sweep += [["write", address, 16, 0xA5FF], ["read", address, 16], ["write", address, 16, 0x5A00], ["read", address, 16]]
+    for address in range(0xFFFFFF00, 0x1_0000_0000, 4):
+        for value in (0xFFFFFFFF, 0xA55AFFFF, 0x00000000, 0xA55A0000):
+            if address in (0xFFFFFF8C, 0xFFFFFF9C, 0xFFFFFFB0):
+                value &= ~1  # never DE/DME: an unaligned DMA from the data array (R2)
+            sweep += [["write", address, 32, value], ["read", address, 32]]
+        if not 0xFFFFFF80 <= address <= 0xFFFFFFB0:  # (CHCR's and DMAOR's low halves hold DE, DME)
+            sweep += [["write", address + 2, 16, 0xFFFF], ["read", address + 2, 16]]
+        sweep.append(["read", address, 16])
+    write(out, "edge-register-sweep", edge_scenario([nop] * 4, {}, sweep, steps=4))
     for mode in ("slave", "master"):
         write(out, f"edge-bcr1-{mode}", edge_scenario([nop] * 4, {}, [["read", 0xFFFFFFE0, 32]], options={"mode": mode}))
-    return len(cases) + 2
+    return len(cases) + 3 + boundaries_family(out)
+
+
+BOUNDARY = (0, 1, 2, 0x7FFF, 0x8000, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0x80000001,
+            0xFFFFFFFE, 0xFFFFFFFF,
+            # pairs that agree in one byte only (CMP/STR) and a plain pattern
+            0x12345678, 0x12ABCDEF, 0xAB34CDEF, 0xABCD56EF, 0xABCDEF78)  # fmt: skip
+
+
+def boundaries_family(out: Path) -> int:
+    """Every register-only ALU, shift and multiply form over boundary operands and T, Q, M.
+
+    Random operands almost never meet an exact boundary (a carry at 2^32 - 1, a signed
+    difference of -2^31): rung 6 found two such faults uncaught. Each form sits once in the
+    program; each case sets R1 (Rn), R2 (Rm) and SR, points PC at the form and steps it.
+    """
+    sys_path_forms = __import__("sh2_python._decode", fromlist=["FORMS"]).FORMS
+    forms = [
+        f for f in sys_path_forms
+        if f.pipeline in ("arith", "logic", "shift", "mul_w", "mul_l", "transfer")
+        and all(tok in ("Rm", "Rn", "") for tok in f.operands.split(","))
+    ]  # fmt: skip
+
+    def encode(form, n: int, m: int) -> int:
+        op = form.match
+        if "n" in form.code:
+            op |= n << (15 - form.code.rindex("n"))
+        if "m" in form.code:
+            op |= m << (15 - form.code.rindex("m"))
+        return op
+
+    count = 0
+    for same in (False, True):
+        program, at = [], {}
+        for form in forms:
+            at[form.handler] = EDGE_CODE + 2 * len(program)
+            program += [encode(form, 1, 1 if same else 2), 0x0009]
+        ops: list = []
+        pairs = [(a, b) for a in BOUNDARY for b in BOUNDARY] if not same else [(a, a) for a in BOUNDARY]
+        for form in forms:
+            for a, b in pairs:
+                for sr in (0x000, 0x001, 0x100, 0x200, 0x301):
+                    if sr in (0x100, 0x200, 0x301) and form.mnemonic != "DIV1":
+                        continue
+                    ops += [["r", 1, a], ["r", 2, b], ["set", "sr", sr], ["set", "mach", 0], ["set", "macl", 0],
+                            ["set", "pc", at[form.handler]], ["step", 1]]  # fmt: skip
+        scenario = edge_scenario(program, {}, ops, steps=0)
+        scenario["slice"] = 1000
+        scenario["state_at_slice"] = False
+        write(out, f"edge-boundaries{'-same' if same else ''}", scenario)
+        count += 1
+    # MAC.W and MAC.L at their saturation edges (S = 1) and without (S = 0).
+    mac_w, mac_l = 0x412F, 0x012F  # MAC.W @R2+,@R1+ / MAC.L @R2+,@R1+
+    program = [mac_w, 0x0009, mac_l, 0x0009]
+    ops = []
+    data = 0x06006000
+    words16 = (0x0000, 0x0001, 0x7FFF, 0x8000, 0xFFFF)
+    macs = ((0, 0), (0, 0x7FFFFFFF), (0, 0x80000000), (0xFFFFFFFF, 0x80000000), (0x00007FFF, 0xFFFFFFFF),
+            (0xFFFF8000, 0x00000000), (0x7FFFFFFF, 0xFFFFFFFF), (0x00008000, 0x00000000))  # fmt: skip
+    for s in (0x000, 0x002):
+        for mach, macl in macs:
+            for a in words16:
+                for b in words16:
+                    ops += [["poke", data, f"{a:04x}{b:04x}"], ["r", 1, data], ["r", 2, data + 2], ["set", "sr", s],
+                            ["set", "mach", mach], ["set", "macl", macl], ["set", "pc", EDGE_CODE], ["step", 1]]  # fmt: skip
+            for a in BOUNDARY:
+                for b in (0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF):
+                    ops += [["poke", data, f"{a:08x}{b:08x}"], ["r", 1, data], ["r", 2, data + 4], ["set", "sr", s],
+                            ["set", "mach", mach], ["set", "macl", macl], ["set", "pc", EDGE_CODE + 4], ["step", 1]]  # fmt: skip
+    scenario = edge_scenario(program, {}, ops, steps=0)
+    scenario["slice"] = 500
+    scenario["state_at_slice"] = False
+    write(out, "edge-mac-saturation", scenario)
+    return count + 1
 
 
 # -- seeded fuzz ---------------------------------------------------------------------------------

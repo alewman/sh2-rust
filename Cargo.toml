@@ -13,6 +13,8 @@ publish = false
 [lib]
 name = "sh2"
 crate-type = ["rlib", "cdylib"]
+# No doctests: the examples live in README.md and the rungs.
+doctest = false
 
 [features]
 # The lockstep, corpus and replay tools (src/bin) need JSON and gzip; the core does not.

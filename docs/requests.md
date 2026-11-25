@@ -45,6 +45,34 @@ This crate transcribes whatever lands, and its lockstep already has a
 `fresh_restore` operation (scripts/reference_trace.py) that compares the two cores'
 fresh-console restores with each other.
 
+## R2. A DMA longword or word from the data array at an unaligned address raises
+
+The DMAC does not check its addresses' alignment (DMA address errors, vector 10, are not
+modelled: dmac.py's docstring), and `_dma_read` reads the data array with
+`cache.get(address & 0xFFF, width)`, which indexes past the 4 KB bytearray when a
+longword starts at H'FFD-H'FFF: `IndexError` out of `step()`. (A word at an address that
+is 3 mod 4 in an on-chip longword module raises too: `LongwordModule.read`'s negative
+shift.) This crate panics at the same places, faithfully.
+
+Repro (sh2-python at 0d61a66):
+
+```python
+import sys; sys.path.insert(0, "src")
+from sh2_python import SH7604
+chip = SH7604(lambda a, w, k: 0, lambda a, w, v, k: None)
+chip.pc = 0x06000000
+chip._write(0xFFFFFF80, 32, 0xC0000FFE)  # SAR0: the data array, not longword-aligned
+chip._write(0xFFFFFF84, 32, 0x06001000)  # DAR0
+chip._write(0xFFFFFF88, 32, 1)           # TCR0
+chip._write(0xFFFFFF8C, 32, 0x0A01)      # CHCR0: longword, auto request, DE
+chip._write(0xFFFFFFB0, 32, 1)           # DMAOR: DME
+chip.step()                              # IndexError: bytearray index out of range
+```
+
+Suggested: model the DMA address error (HM 9.3.x: DMAOR.AE set, the channels stop,
+vector 10), or at least wrap the data-array offset as the CPU's aligned accesses never
+need to. Found by this crate's register sweep (edge family), which now keeps DE clear.
+
 ## Notes (not requests)
 
 - A 16-byte DMA unit with a TCR that is not a multiple of 4 wraps past 0 and runs
