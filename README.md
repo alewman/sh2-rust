@@ -78,7 +78,7 @@ in [docs/status.md](docs/status.md)):
 ## Speed (one core, this transcription, not optimised)
 
 The reference's harness_speed loop at load ~80 on 32 cores (docs/status.md has the
-table): **37-45 M SH-2 instructions/s natively** (23-41 M on the 32X's SDRAM bus), **20-26 M
+table): **30-47 M SH-2 instructions/s natively** (23-46 M on the 32X's SDRAM bus), **20-26 M
 as wasm32 under Node**. The 32X's pair needs about 90 M/s: this interpreter gives a
 quarter to a half of it natively and a quarter in the browser. Cleverness belongs in a
 future `sh2-rust-fast` (and, by these numbers, a turbo with block caching or recompilation).

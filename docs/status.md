@@ -89,6 +89,11 @@ cores** (other agents' work; the CPU-time column is the better estimate, ±2 % f
 | wasm32 under Node 22.19 (V8 12.4), cache off | 21.3 M | | 1.891 |
 | wasm32 under Node, cache on | 19.6 M | | 1.333 |
 
+The ladder's own run at `65ed883` (load 52-73, 12 min 54 s for rungs 0-5 warm) gave, by
+CPU time: 47.6 M (off), 34.5 M (on), 23.3 M and 46.5 M (32X bus, off / on); wasm 20.7 M
+and 21.0 M. Run to run on this shared machine the same build moves by up to a third
+(the cache-on loop 30-45 M), so read the rows as ranges.
+
 An earlier wasm run at load ~84 gave 25.7 M / 25.9 M (off / on): the browser's figure is
 20-26 M. The reference on the same loop: PyPy about 0.1 M, CPython about 0.2 M
 (its docs/validation.md). The loop is tight and runs from the cache; real 32X code (more
