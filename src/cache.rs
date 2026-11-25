@@ -229,6 +229,28 @@ impl Cache {
         self.ccr = value_of(values, "CCR") as u32;
         self.enabled = self.ccr & CCR_CE != 0;
     }
+
+    /// The storage: 4,096 data bytes, then 256 tags, 256 valid bits, 64 LRU fields.
+    pub fn internal(&self) -> Vec<i64> {
+        let mut out: Vec<i64> = self.data.iter().map(|v| *v as i64).collect();
+        out.extend(self.tags.iter().map(|v| *v as i64));
+        out.extend(self.valid.iter().map(|v| *v as i64));
+        out.extend(self.lru.iter().map(|v| *v as i64));
+        out
+    }
+
+    pub fn load_internal(&mut self, values: &[i64]) {
+        self.data = values[..4096].iter().map(|v| *v as u8).collect();
+        for (i, v) in values[4096..4352].iter().enumerate() {
+            self.tags[i] = *v as u32;
+        }
+        for (i, v) in values[4352..4608].iter().enumerate() {
+            self.valid[i] = *v as u8;
+        }
+        for (i, v) in values[4608..4672].iter().enumerate() {
+            self.lru[i] = *v as u32;
+        }
+    }
 }
 
 impl Default for Cache {

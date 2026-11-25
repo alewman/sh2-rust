@@ -233,6 +233,7 @@ pub struct Sh7604<B: Bus> {
     // Internal state of the stepper.
     pub(crate) no_interrupt: bool,
     pub(crate) address_error: bool,
+    pub(crate) dma_address_error: bool,
     pub(crate) nmi_seen: u32,
     pub(crate) nmi_pending: bool,
     pub(crate) onchip_level: u32,
@@ -358,6 +359,7 @@ impl<B: Bus> Sh7604<B> {
             sleeping: false,
             no_interrupt: false,
             address_error: false,
+            dma_address_error: false,
             nmi_seen: 1,
             nmi_pending: false,
             onchip_level: 0,
@@ -624,6 +626,7 @@ impl<B: Bus> Sh7604<B> {
         self.sleeping = false;
         self.no_interrupt = false;
         self.address_error = false;
+        self.dma_address_error = false;
         self.nmi_pending = false;
         self.nmi_seen = self.nmi;
         let base = if power_on { 0 } else { 8 };
@@ -666,6 +669,33 @@ impl<B: Bus> Sh7604<B> {
         }
     }
 
+    /// A module's ``internal()`` (module.rs: empty for a module whose registers are all it
+    /// holds).
+    fn module_internal(&self, id: ModuleId) -> Vec<i64> {
+        match id {
+            ModuleId::Cache => self.cache.internal(),
+            ModuleId::Bsc => self.bsc_internal(),
+            ModuleId::Dmac => self.dmac.internal(),
+            ModuleId::Frt => self.frt.internal(),
+            ModuleId::Wdt => self.wdt.internal(),
+            ModuleId::Sci => self.sci.internal(),
+            ModuleId::Intc | ModuleId::Ubc | ModuleId::Divu | ModuleId::Power => Vec::new(),
+        }
+    }
+
+    /// A module's ``load_internal()`` (after its ``load_state``).
+    fn module_load_internal(&mut self, id: ModuleId, values: &[i64]) {
+        match id {
+            ModuleId::Cache => self.cache.load_internal(values),
+            ModuleId::Bsc => self.bsc_load_internal(values),
+            ModuleId::Dmac => self.dmac.load_internal(values),
+            ModuleId::Frt => self.frt.load_internal(values),
+            ModuleId::Wdt => self.wdt.load_internal(values),
+            ModuleId::Sci => self.sci.load_internal(values),
+            ModuleId::Intc | ModuleId::Ubc | ModuleId::Divu | ModuleId::Power => {}
+        }
+    }
+
     /// A snapshot of the chip at a step boundary (no bus reads).
     pub fn capture_state(&mut self) -> ChipState {
         let pipeline = self.pipeline_state();
@@ -673,6 +703,13 @@ impl<B: Bus> Sh7604<B> {
         for id in MODULES {
             let values = self.module_state(id);
             modules.push((id.name(), values));
+        }
+        let mut internal = vec![("chip", vec![self.nmi_seen as i64])];
+        for id in MODULES {
+            let values = self.module_internal(id);
+            if !values.is_empty() {
+                internal.push((id.name(), values));
+            }
         }
         ChipState {
             r: self.r,
@@ -691,6 +728,8 @@ impl<B: Bus> Sh7604<B> {
             clock: self.clock,
             pipeline,
             modules,
+            dma_address_error: self.dma_address_error,
+            internal,
         }
     }
 
@@ -716,12 +755,24 @@ impl<B: Bus> Sh7604<B> {
             self.p_slot = 0;
             self.pipeline_restart();
         }
+        self.dma_address_error = state.dma_address_error;
         for id in MODULES {
             if let Some((_, values)) = state.modules.iter().find(|(name, _)| *name == id.name()) {
                 if !values.is_empty() {
                     self.module_load_state(id, values);
                 }
             }
+        }
+        let internal = &state.internal;
+        for id in MODULES {
+            if let Some((_, values)) = internal.iter().find(|(name, _)| *name == id.name()) {
+                if !values.is_empty() {
+                    self.module_load_internal(id, values);
+                }
+            }
+        }
+        if let Some((_, values)) = internal.iter().find(|(name, _)| *name == "chip") {
+            self.nmi_seen = values[0] as u32;
         }
         self.intc_update();
         self.reschedule();

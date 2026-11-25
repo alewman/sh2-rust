@@ -625,4 +625,31 @@ impl<B: Bus> Sh7604<B> {
         self.bsc.recompute();
         self.bsc_schedule_refresh();
     }
+
+    /// Each area's two banks (open row, ready, precharge allowed), CMF as last read,
+    /// then the chip's refresh fields (``refresh_end``, ``bsc_due``, core.rs).
+    pub(crate) fn bsc_internal(&self) -> Vec<i64> {
+        let mut out: Vec<i64> = Vec::new();
+        for area in 0..4 {
+            out.extend_from_slice(&self.bsc.rows[area]);
+            out.extend_from_slice(&self.bsc.ready[area]);
+            out.extend_from_slice(&self.bsc.pre_ok[area]);
+        }
+        out.push(self.bsc.cmf_read as i64);
+        out.push(self.refresh_end);
+        out.push(self.bsc_due);
+        out
+    }
+
+    pub(crate) fn bsc_load_internal(&mut self, values: &[i64]) {
+        for area in 0..4 {
+            let row = &values[6 * area..6 * area + 6];
+            self.bsc.rows[area] = [row[0], row[1]];
+            self.bsc.ready[area] = [row[2], row[3]];
+            self.bsc.pre_ok[area] = [row[4], row[5]];
+        }
+        self.bsc.cmf_read = values[24] != 0;
+        self.refresh_end = values[25];
+        self.bsc_due = values[26];
+    }
 }

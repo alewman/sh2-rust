@@ -4,7 +4,15 @@
 Downstream never fixes behaviour (charter, "How change flows"). These go upstream; this
 crate keeps the reference's behaviour until a fix arrives by repin.
 
+**Status (2026-11-25):** R1 and R2 are fixed upstream in sh2-python `8824075` and carried
+down by the repin to it (docs/status.md): the reference's `ChipState` gained `internal` and
+`dma_address_error`, and its DMAC models HM's DMA address errors. The text below is the
+requests as sent, kept for the record.
+
 ## R1. A saved state does not continue identically in a fresh chip (cache on)
+
+**Resolved** in sh2-python `8824075` (its tests/test_state.py; here the `bench-*fresh*`
+scenarios of rung 3 and the `fresh-*` family of rung 5).
 
 `ChipState` holds CCR but not the cache's contents: its 4 KB of line data, the 256 tags
 and valid bits, the 64 LRU fields (`cache.py`; `Cache.state()` returns only `CCR`).
@@ -46,6 +54,10 @@ This crate transcribes whatever lands, and its lockstep already has a
 fresh-console restores with each other.
 
 ## R2. A DMA longword or word from the data array at an unaligned address raises
+
+**Resolved** in sh2-python `8824075`, modelled as HM 4.3, 9.2.7 and 9.3.8 say, with what the
+faulting access puts on the bus a HYPOTHESIS (its U15); here the `edge-dma-ae-*` scenarios
+and `edge-register-sweep-dma` of rung 5.
 
 The DMAC does not check its addresses' alignment (DMA address errors, vector 10, are not
 modelled: dmac.py's docstring), and `_dma_read` reads the data array with

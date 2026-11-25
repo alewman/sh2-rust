@@ -16,15 +16,19 @@ Families (one JSON file each; scripts/reference_trace.py has the format):
   cached-read loop, and every runnable DN P2 loop and the purge-order values on the
   CPS3-like board of validation/rung4/dn.py (memory images as it loads them).
 - ``bench-*``: benchmarks/harness_speed.py's loop on the minimal harness, cache off and
-  on.
+  on; and ``bench-*fresh*``, the same loop saved half way into a fresh chip on the same
+  board, on the minimal harness and on the 32X's bus, cache off and on, with modules
+  running (the methodology's save-state gate).
 - ``edge-*``: short programs for the paths random programs seldom reach: PC in on-chip
   space, odd or in the arrays; wrong-size on-chip accesses; the purge, address- and
   data-array and reserved spaces; TAS.B off memory; illegal slots, undefined code,
   interrupts held off by slots and LDC/STS, external vectors, NMI edges, SLEEP, TRAPA,
-  manual reset, DIVU overflow, module access sizes, BCR1.MASTER.
+  manual reset, DIVU overflow, module access sizes, BCR1.MASTER; DMA address errors
+  (``edge-dma-ae-*``) and a DMAC register sweep with DE and DME allowed.
 - ``fuzz-*``: seeded random programs over every form, with random BSC, cache, FRT,
   WDT, INTC, DMAC, DIVU and SCI settings, pins changed between steps, save-state round
   trips, direct on-chip register accesses and resets.
+- ``fresh-*``: the same programs, every save-state round trip into a fresh chip.
 
 Nothing is read from outside the reference checkout; stdlib only.
 """
@@ -168,6 +172,46 @@ def bench_family(root: Path, out: Path) -> int:
             ops.append(["run_until", 0x100 + 2 * 13, 2000])
             ops.append(["set", "pc", 0x100])
         write(out, f"bench-{'cache' if cache else 'nocache'}", {"board": {"regions": regions}, "ops": ops, "slice": 500})
+        count += 1
+    # The methodology's save-state gate: half way, the state goes into a fresh chip on the
+    # same board (``fresh_restore``) and must continue as the uninterrupted run would; on
+    # the minimal harness and on the 32X's bus (16-bit area 0, CS3 SDRAM bank active with
+    # refresh: the boot ROMs' BCR1, BCR2, WCR, MCR, RTCSR, RTCOR), the last with the FRT,
+    # the WDT and a cycle-steal DMA running too (the reference's tests/test_state.py).
+    key = 0xA55A0000
+    bus32x = [["write", 0xFFFFFFE0, 32, key | 0x0001], ["write", 0xFFFFFFE4, 32, key | 0x00A8],
+              ["write", 0xFFFFFFE8, 32, key | 0x0055], ["write", 0xFFFFFFEC, 32, key | 0x0AB8],
+              ["write", 0xFFFFFFF8, 32, key | 0x0059], ["write", 0xFFFFFFF0, 32, key | 0x0008]]  # fmt: skip
+    modules = [["write", 0xFFFFFE12, 8, 0x00], ["write", 0xFFFFFE14, 8, 0x00], ["write", 0xFFFFFE15, 8, 0x40],
+               ["write", 0xFFFFFE11, 8, 0x01], ["write", 0xFFFFFE80, 16, 0xA520],
+               ["write", 0xFFFFFF80, 32, 0x06001000], ["write", 0xFFFFFF84, 32, 0x06003000],
+               ["write", 0xFFFFFF88, 32, 0x4000], ["write", 0xFFFFFF8C, 32, 0x5A01], ["write", 0xFFFFFFB0, 32, 1],
+               ["read", 0xFFFFFE11, 8], ["read", 0xFFFFFF8C, 32]]  # fmt: skip
+    for name, bus, extra, cache in (
+        ("bench-fresh-nocache", "plain", [], False),
+        ("bench-fresh-cache", "plain", [], True),
+        ("bench-32x-fresh-nocache", "32x", [], False),
+        ("bench-32x-fresh-cache", "32x", [], True),
+        ("bench-32x-fresh-modules", "32x", modules, True),
+    ):
+        regions = [
+            {"base": 0, "size": 4 << 20, "span": 0x02000000, "chunks": [[0, image.hex()]]},
+            {"base": 0x06000000, "size": 4 << 20, "span": 0x02000000},
+        ]
+        ops = [["reset", True]] + (bus32x if bus == "32x" else [["write", 0xFFFFFFE8, 32, key]]) + extra
+        if cache:
+            ops.append(["write", 0xFFFFFE92, 8, 0x01])
+        for i in range(40):
+            ops.append(["run_until", 0x100 + 2 * 13, 2000])
+            if i == 20:
+                # Saved at a step boundary, before the host moves the PC (a state saved
+                # after a host's PC change and before a step would not hold the pending
+                # refetch: the reference's _load_pipeline_state takes pc as fetched).
+                ops.append(["step", 7])
+                ops.append(["fresh_restore"])
+            ops.append(["set", "pc", 0x100])
+        options = {"area0_width": 16} if bus == "32x" else {}
+        write(out, name, {"board": {"regions": regions}, "options": options, "ops": ops, "slice": 500})
         count += 1
     return count
 
@@ -387,6 +431,76 @@ def edges_family(out: Path) -> int:
                                      ["read", 0xFFFFFE71, 8], ["read", 0xFFFFFE06, 8], ["read", 0xFFFFFF1C, 32],
                                      ["read", 0xFFFF8000, 16], ["write", 0xFFFF8000, 16, 1]]),
     }  # fmt: skip
+    # DMA address errors (the reference's R2 fix: HM table 4.6, 9.2.7, 9.3.8; vector 10 goes
+    # to the handler, which returns). SAR, DAR, TCR, CHCR of a channel, then DMAOR.DME.
+    def dma(channel: int, sar: int, dar: int, tcr: int, chcr: int) -> list:
+        base = 0xFFFFFF80 + 0x10 * channel
+        return [["write", base, 32, sar], ["write", base + 4, 32, dar], ["write", base + 8, 32, tcr],
+                ["write", base + 12, 32, chcr]]  # fmt: skip
+
+    dme = [["write", 0xFFFFFFB0, 32, 1]]
+    status = [["read", 0xFFFFFFB0, 32], ["read", 0xFFFFFF8C, 32], ["read", 0xFFFFFF88, 32],
+              ["read", 0xFFFFFF80, 32], ["read", 0xFFFFFF84, 32], ["read", 0xFFFFFF98, 32]]  # fmt: skip
+    dma_cases = {
+        # R2's repro: a longword from the data array at H'FFE (it raised IndexError).
+        "dma-ae-data-array": ([nop, nop], {}, [["cache_put", 0xFFC, 32, 0x12345678]]
+                              + dma(0, 0xC0000FFE, 0x06001000, 1, 0x0A01) + dme),
+        # Burst from a misaligned source: one transfer, then both channels stop.
+        "dma-ae-burst-stops-both": ([nop, nop, nop], {}, dma(0, 0x06001002, 0x06001200, 4, 0x5A11)
+                                    + dma(1, 0x06001000, 0x06001100, 4, 0x5A01) + dme),
+        "dma-ae-word-3-mod-4-onchip": ([nop, nop], {}, dma(0, 0xFFFFFF03, 0x06001000, 1, 0x0601) + dme),
+        "dma-ae-byte-onchip-high": ([nop, nop], {}, dma(0, 0xFFFFFF00, 0x06001000, 2, 0x0201) + dme),
+        "dma-ae-long-onchip-low": ([nop, nop], {}, dma(0, 0x06001000, 0xFFFFFE10, 2, 0x0A01) + dme),
+        "dma-ae-dest-misaligned": ([nop, nop], {}, dma(0, 0x06001000, 0x06001002, 3, 0x0A01) + dme),
+        "dma-ae-16-byte-unit": ([nop, nop], {}, dma(0, 0x06001002, 0x06001200, 8, 0x5E01) + dme),
+        "dma-ae-word-odd-external": ([nop, nop], {}, dma(0, 0x06001001, 0x06001200, 2, 0x5601) + dme),
+        # AE blocks until read as 1 and written 0; DE still set: the channel restarts.
+        "dma-ae-clear-restart": ([nop, nop, nop, nop], {}, dma(0, 0x06001002, 0x06001200, 4, 0x5A01) + dme
+                                 + [["step", 2], ["write", 0xFFFFFFB0, 32, 1]] + status
+                                 + [["write", 0xFFFFFFB0, 32, 1], ["read", 0xFFFFFFB0, 32]]),
+        # Not between a delayed branch and its slot (HM 4.6.1); it ends SLEEP (HM 14.3.2).
+        "dma-ae-in-delay-slot": ([0xA002, nop, nop, nop, nop], {}, [["step", 1]] + dma(0, 0x06001002, 0x06001200, 2, 0x5A01) + dme),
+        "dma-ae-wakes-sleep": ([0x001B, nop, nop], {}, [["set", "sr", 0xF0], ["step", 3]]
+                               + dma(0, 0x06001002, 0x06001200, 2, 0x5A01) + dme),
+        # A CPU address error and a DMA one pending at once: the CPU's first (HM table 4.1).
+        "dma-ae-with-cpu-ae": ([0x6212, nop, nop], {1: 0x06000302}, [["step", 1]]
+                               + dma(0, 0x06001002, 0x06001200, 2, 0x5A01) + dme),
+    }  # fmt: skip
+    cases.update(dma_cases)
+    # Fresh-chip restores at the states the random programs seldom reach (rung 6 found them
+    # blind): each field of the reference's ChipState.internal that only a new chip can miss.
+    fresh = [["fresh_restore"]]
+    key = 0xA55A0000
+    sdram = [["write", 0xFFFFFFE0, 32, key | 0x0001], ["write", 0xFFFFFFE8, 32, key | 0x0055],
+             ["write", 0xFFFFFFEC, 32, key | 0x0AB8], ["write", 0xFFFFFFF8, 32, key | 0x0003],
+             ["write", 0xFFFFFFF0, 32, key | 0x0008]]  # fmt: skip
+    lru_reads = [["read", 0x06000000 + 0x400 * k, 32] for k in (0, 1, 2, 3, 0, 2)]
+    fresh_cases = {
+        # The pending DMA address error, saved between the slot and its exception.
+        "fresh-dma-ae-pending": ([0xA002, nop, nop, nop, nop], {}, [["step", 1]]
+                                 + dma(0, 0x06001002, 0x06001200, 2, 0x5A01) + dme + [["step", 1]] + fresh),
+        # The LRU: four ways of entry 0 filled and two touched; which way the fifth tag
+        # replaces shows in which of the old lines miss afterwards.
+        "fresh-cache-lru": ([nop], {}, [["write", 0xFFFFFE92, 8, 0x01]] + lru_reads + fresh
+                            + [["read", 0x06000000 + 0x400 * k, 32] for k in (4, 1, 3, 0, 2)]),
+        # The refresh under way: SDRAM with a refresh every 3 counts, saved after every step.
+        "fresh-refresh-end": ([0x6212, 0x6212, 0x6212, 0x6212, 0x6212, 0x6212], {1: 0x26000400},
+                              sdram + sum(([["step", 1], ["fresh_restore"]] for _ in range(24)), [])),
+        # The flags a "read 1, then write 0" clears: CMF, SSR's TDRE, CHCR.TE, DMAOR.AE,
+        # each read as 1 before the restore and written 0 after it.
+        "fresh-cmf-read": ([nop, nop], {}, sdram + [["step", 30], ["read", 0xFFFFFFF0, 32]] + fresh
+                           + [["write", 0xFFFFFFF0, 32, key | 0x0008], ["read", 0xFFFFFFF0, 32]]),
+        "fresh-ssr-read": ([nop], {}, [["read", 0xFFFFFE04, 8]] + fresh + [["write", 0xFFFFFE04, 8, 0x00], ["read", 0xFFFFFE04, 8]]),
+        "fresh-te-read": ([nop, nop], {}, dma(0, 0x06001000, 0x06001200, 1, 0x5A01) + dme + [["step", 1], ["read", 0xFFFFFF8C, 32]]
+                          + fresh + [["write", 0xFFFFFF8C, 32, 0x5A00], ["read", 0xFFFFFF8C, 32]]),
+        "fresh-ae-read": ([nop, nop], {}, dma(0, 0x06001002, 0x06001200, 1, 0x5A01) + dme + [["step", 2], ["read", 0xFFFFFFB0, 32]]
+                          + fresh + [["write", 0xFFFFFFB0, 32, 0], ["read", 0xFFFFFFB0, 32]]),
+        # The NMI edge detector: a falling edge seen (NMIE = 1 waits for a rising one), then
+        # a new chip whose pin idles high: the rising edge is there only if the state kept
+        # the level the old chip saw.
+        "fresh-nmi-seen": ([nop, nop, nop], {}, [["write", 0xFFFFFEE0, 8, 1], ["set", "nmi", 0], ["step", 1]] + fresh),
+    }  # fmt: skip
+    cases.update(fresh_cases)
     for name, (ws, regs, extra) in cases.items():
         write(out, f"edge-{name}", edge_scenario(ws + [nop] * 4, regs, extra))
     # Every on-chip address written with all ones and all zeros at its legal sizes and read
@@ -406,9 +520,18 @@ def edges_family(out: Path) -> int:
             sweep += [["write", address + 2, 16, 0xFFFF], ["read", address + 2, 16]]
         sweep.append(["read", address, 16])
     write(out, "edge-register-sweep", edge_scenario([nop] * 4, {}, sweep, steps=4))
+    # The DMAC's registers with DE and DME allowed (kept clear above until the reference's
+    # R2 fix), a step after each write so a channel the values enable transfers (and
+    # mostly faults: all-ones addresses are misaligned).
+    sweep = []
+    for address in range(0xFFFFFF80, 0xFFFFFFB4, 4):
+        for value in (0xFFFFFFFF, 0x00000000, 0xA55AFFFF, 0x0000FFFF, 0x00000000):
+            sweep += [["write", address, 32, value], ["read", address, 32], ["step", 1]]
+        sweep += [["write", address + 2, 16, 0xFFFF], ["read", address + 2, 16], ["step", 1], ["read", address, 16]]
+    write(out, "edge-register-sweep-dma", edge_scenario([0xAFFE, nop], {}, sweep, steps=4))  # BRA $
     for mode in ("slave", "master"):
         write(out, f"edge-bcr1-{mode}", edge_scenario([nop] * 4, {}, [["read", 0xFFFFFFE0, 32]], options={"mode": mode}))
-    return len(cases) + 3 + boundaries_family(out)
+    return len(cases) + 4 + boundaries_family(out)
 
 
 BOUNDARY = (0, 1, 2, 0x7FFF, 0x8000, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0x80000001,
@@ -493,7 +616,11 @@ VECTORS = 0x06004000
 HANDLERS = 0x06005000
 
 
-def fuzz_scenario(forms, seed: int) -> dict:
+def fuzz_scenario(forms, seed: int, restore: str = "save_restore") -> dict:
+    """``restore`` is the round trip the save-state events make: ``save_restore`` into the
+    same chip (the fuzz family), or ``fresh_restore`` into a new chip on the same board (the
+    fresh family; the board's pins start at their defaults in the new chip, the same on
+    both sides). The random stream is the same either way."""
     rng = random.Random(seed)
     # Weight the forms: every one appears, the common ones more.
     def opcode() -> int:
@@ -636,7 +763,7 @@ def fuzz_scenario(forms, seed: int) -> dict:
         elif event < 0.27:
             ops.append(["set", rng.choice(("dreq0", "dreq1")), rng.getrandbits(1)])
         elif event < 0.32:
-            ops.append(["save_restore"])
+            ops.append([restore])
         elif event < 0.36:
             address = rng.choice((0xFFFFFE11, 0xFFFFFE12, 0xFFFFFE13, 0xFFFFFE81, 0xFFFFFE80,
                                   0xFFFFFE04, 0xFFFFFE92, 0xFFFFFEE0, 0xFFFFFE60))  # fmt: skip
@@ -672,19 +799,31 @@ def fuzz_family(out: Path, forms, count: int, seed: int) -> int:
     return count
 
 
+def fresh_family(out: Path, forms, count: int, seed: int) -> int:
+    """The fuzz family's programs with every save-state event a fresh-chip restore (the
+    reference's complete ``ChipState``, its R1 fix): the cache's lines, the SDRAM banks,
+    the refresh, the read-then-write flags and the timers' catch-up clocks go through the
+    state, so a transcription that drops or garbles any of them diverges from the reference
+    after the restore (whether the reference's own fresh chip continues as the uninterrupted
+    one would is its tests/test_state.py's question)."""
+    for i in range(count):
+        write(out, f"fresh-{seed:04d}-{i:04d}", fuzz_scenario(forms, seed * 100003 + i, "fresh_restore"))
+    return count
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("reference", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--fuzz", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz"), action="append")
+    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh"), action="append")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     root = args.reference
     sys.path.insert(0, str(root / "src"))
     sys.path.insert(0, str(root / "tests"))
-    families = args.only or ["pipeline", "bench", "rung4", "edges", "fuzz"]
+    families = args.only or ["pipeline", "bench", "rung4", "edges", "fuzz", "fresh"]
     total = 0
     if "pipeline" in families:
         import test_pipeline
@@ -702,6 +841,10 @@ def main() -> int:
         from sh2_python._decode import FORMS
 
         total += fuzz_family(args.out, list(FORMS), args.fuzz, args.seed)
+    if "fresh" in families and args.fuzz:
+        from sh2_python._decode import FORMS
+
+        total += fresh_family(args.out, list(FORMS), args.fuzz, args.seed)
     print(f"{total} scenarios in {args.out}")
     return 0
 

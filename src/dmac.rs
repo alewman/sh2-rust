@@ -16,11 +16,13 @@
 //!
 //! Rungs 0-2 implement the registers and dual-address transfers between whole steps of
 //! the CPU: one transfer per CPU step in cycle-steal mode, the whole block in burst
-//! mode, with DREQ sampled as a level at the step boundary. Not modelled yet (rung 5 and
-//! the board's rung 6): the bus arbitration between CPU and DMAC inside a step,
-//! single-address mode and DACK (``on_dack``), DREQ edge detection (CHCR.DS) and DREQ1
-//! acknowledge timing, the priority mode of DMAOR.PR, and DMA address errors (vector
-//! 10).
+//! mode, with DREQ sampled as a level at the step boundary. A DMA address error (HM
+//! table 4.6's misaligned and wrong-size accesses) finishes its transfer, sets DMAOR.AE,
+//! stops both channels and raises the DMA address error exception, vector 10 (HM 9.2.7,
+//! 9.3.8; ``dmac_transfer``). Not modelled yet (rung 5 and the board's rung 6): the bus
+//! arbitration between CPU and DMAC inside a step, single-address mode and DACK
+//! (``on_dack``), DREQ edge detection (CHCR.DS) and DREQ1 acknowledge timing, the
+//! priority mode of DMAOR.PR.
 
 use crate::bus::{Bus, DMA, DMA1};
 use crate::cpu::Sh7604;
@@ -151,7 +153,7 @@ impl Dmac {
     fn write32_registers(&mut self, address: u32, value: u32, mask: u32) {
         if address == 0xFFFFFFB0 {
             // DMAOR: PR (3), AE (2), NMIF (1), DME (0); AE and NMIF clear only after
-            // being read as 1 (HM 9.2.5).
+            // being read as 1 (HM 9.2.7).
             let merged = (self.dmaor & !mask) | (value & mask);
             let cleared = !merged & self.ae_nmif_read & 0x6;
             self.dmaor = (self.dmaor & 0x6 & !cleared) | (merged & 0x9);
@@ -216,6 +218,16 @@ impl Dmac {
         self.dmaor = value_of(values, "DMAOR") as u32;
         self.active = self.channels.iter().any(|channel| self.enabled(channel));
     }
+
+    /// CHCR0.TE, CHCR1.TE and DMAOR as last read (they clear only after a read of 1).
+    pub fn internal(&self) -> Vec<i64> {
+        vec![self.te_read[0] as i64, self.te_read[1] as i64, self.ae_nmif_read as i64]
+    }
+
+    pub fn load_internal(&mut self, values: &[i64]) {
+        self.te_read = [values[0] as u32, values[1] as u32];
+        self.ae_nmif_read = values[2] as u32;
+    }
 }
 
 impl Default for Dmac {
@@ -272,7 +284,8 @@ impl<B: Bus> Sh7604<B> {
             let burst = chcr & 0x0010; // TB
             loop {
                 self.dmac_transfer(number);
-                if self.dmac.channels[number].chcr & 2 != 0 || burst == 0 {
+                if self.dmac.channels[number].chcr & 2 != 0 || burst == 0 || self.dmac.dmaor & 4 != 0 {
+                    // TE, AE
                     break;
                 }
             }
@@ -286,14 +299,30 @@ impl<B: Bus> Sh7604<B> {
         let unit = UNIT_BYTES[((chcr >> 10) & 3) as usize];
         let kind = DMA | if channel.number != 0 { DMA1 } else { 0 };
         let (src, dst) = (channel.sar, channel.dar);
+        // A DMA address error (HM table 4.6; chip.dma_address_fault). DOC, HM 9.3.8: "In
+        // dual address mode, DMA transfer will be halted after the completion of the
+        // following write cycle even when the address error occurs in the initial read
+        // cycle. SAR, DAR and TCR are updated by the final transfer", so the transfer
+        // finishes and is counted below. HYPOTHESIS (U15, as the CPU's misaligned
+        // accesses in this core): the faulting access itself makes no bus cycle, and a
+        // faulting read gives 0 to the write; a probe that DMAs from a misaligned
+        // source into RAM and reads the destination, with the bus on a logic analyser,
+        // would settle both.
+        let width = if unit == 16 { 32 } else { unit * 8 };
+        let read_fault = Self::dma_address_fault(src, width);
+        let write_fault = Self::dma_address_fault(dst, width);
         if unit == 16 {
-            let words = self.dma_read_unit(src, kind);
-            for (i, word) in words.iter().enumerate() {
-                self.dma_write(dst.wrapping_add(4 * i as u32), 32, *word, kind);
+            let words = if read_fault { vec![0, 0, 0, 0] } else { self.dma_read_unit(src, kind) };
+            if !write_fault {
+                for (i, word) in words.iter().enumerate() {
+                    self.dma_write(dst.wrapping_add(4 * i as u32), 32, *word, kind);
+                }
             }
         } else {
-            let value = self.dma_read(src, unit * 8, kind);
-            self.dma_write(dst, unit * 8, value, kind);
+            let value = if read_fault { 0 } else { self.dma_read(src, width, kind) };
+            if !write_fault {
+                self.dma_write(dst, width, value, kind);
+            }
         }
         let (sm, dm) = ((chcr >> 12) & 3, (chcr >> 14) & 3);
         let channel = &mut self.dmac.channels[number];
@@ -315,7 +344,17 @@ impl<B: Bus> Sh7604<B> {
         let step = if unit == 16 { 4 } else { 1 };
         channel.tcr = channel.tcr.wrapping_sub(step) & 0xFFFFFF;
         if channel.tcr == 0 {
-            channel.chcr |= 2; // TE
+            channel.chcr |= 2; // TE: also after a faulting final transfer (HM 9.3.8)
+        }
+        if read_fault || write_fault {
+            // DOC: HM 9.2.7 (DMAOR.AE: "Operation is performed up to the DMAC transfer
+            // being executed when the address error occurred"; no channel transfers
+            // while AE = 1), HM 9.3.8 ("all channels stop their transfers"), HM 4.1
+            // (the DMA address error exception, vector 10, which the CPU takes at its
+            // next instruction boundary: core.rs ``step``). TE stays 0 when TCR has not
+            // reached 0 (HM 9.2.4, TE).
+            self.dmac.dmaor |= 4; // AE
+            self.dma_address_error = true;
         }
     }
 }

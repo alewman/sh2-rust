@@ -1,7 +1,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
-**Reference:** sh2-python `0d61a66f2516a596a3c874e1dae79c79347e4ff3` (its main on
+**Repinned 2026-11-25 to sh2-python `8824075c090795bfb43813a6def540e12095cb3e`** (its local
+main, not pushed: requests R1 and R2 fixed upstream, docs/requests.md), transcribed in
+`state.rs`, `cpu.rs`, `cache.rs`, `bsc.rs`, `frt.rs`, `wdt.rs`, `sci.rs`, `dmac.rs` and
+`core.rs`; see "The repin to 8824075" below the table for its run. The table's rows are
+the runs at the previous pin, `0d61a66`.
+
+**Reference (the table):** sh2-python `0d61a66f2516a596a3c874e1dae79c79347e4ff3` (its main on
 2026-11-25), checked by every rung (`scripts/env.sh`: `SH2_PYTHON_PIN`; a different
 HEAD or a modified src/ tests/ validation/ refuses to judge). **Measured at:** sh2-rust commits `e62817b` to `b81c7aa` on
 2026-11-25: `src/` is the same in all of them (only scenarios, scripts and docs moved,
@@ -23,6 +29,47 @@ scenario and driver; a cold run makes them in about 30 minutes at that load (PyP
 | 4 | `scripts/rung4.sh` | tests/test_rung4.py's write-buffer and CCR-purge programs, 32xspd's loop, the 160 runnable DN P2 loops (both samples), DN's purge values | 168 scenarios identical (1.84 M steps) |
 | 5 | `SEED=1 scripts/rung5.sh`, `SEED=2 ...` | seeded fuzz, 40 scenarios a seed, 3,000 steps each, and (with seed 1) the 43 edge scenarios: address-error and odd-space paths, held-off interrupts, external vectors, NMI, SLEEP, DIVU overflow, every register-only ALU/shift/multiply form over boundary operands, MAC saturation, the LRU after a purge, an on-chip register sweep | 80 fuzz + 43 edge scenarios identical (241,739 steps, 658,627 bus cycles: 11,128 fills, 11,066 refreshes, 1,581 DMA, 470 vector fetches, 142 SCI bytes, 20 FTOA/FTOB changes, 1,178 WDTOVF) |
 | 6 | `python3 scripts/seeded_faults.py` | 93 one-line faults across every file of src/ | 89 of 89 counted caught; 4 equivalent mutants noted (below) |
+
+## The repin to 8824075 (R1, R2)
+
+`scripts/ladder.sh` at the new pin, 2026-11-25, load 30-45, the reference cache cold
+(`external/reference-cache/8824075c0907/`; the old pin's stays in `0d61a66f2516/`):
+fmt and clippy clean; `cargo test` passed (6 in rung0.rs, one new: a fresh-chip restore of
+the speed loop continues exactly, cache off and on, minimal harness and 32X bus, 267 states
+over 200 cached steps as the reference's R1 repro now gives); rung 0 66,078 lines
+identical; rung 1 16,600 of 16,600 and identical; rung 2 the four replays at the
+reference's counts exactly (BC Racers 30,164,032 with 58 C12, Doom 34,555,701, Knuckles'
+Chaotix 32,543,515 with 1,387 `dma-writes`, Virtua Racing Deluxe 31,791,810) and 4 of 4
+two-million-instruction lockstep prefixes identical; rung 3 **268 of 268** (263 + 5
+`bench-*fresh*`: the speed loop saved half way into a fresh chip, minimal harness and 32X
+bus, cache off and on, one with the FRT, WDT and a cycle-steal DMA running); rung 4 168 of
+168; rung 5 **114 of 114** with seed 1 (40 fuzz, 64 edges: 43 + 12 `edge-dma-ae-*` + the
+DMAC register sweep with DE and DME allowed + 8 `edge-fresh-*`, 10 `fresh-*`: the fuzz
+programs with every save-state round trip into a fresh chip) and **50 of 50** with seed 2
+(40 + 10 fresh). (The ladder's own run had 106 with seed 1; the 8 `edge-fresh-*` were
+added after the fault run below and judged with `SEED=1 scripts/rung5.sh`.)
+
+**Rung 6 at the new pin: the 19 new or changed faults only** (`seeded_faults.py --only`;
+the other 92 were last judged at `0d61a66`, above): 18 new faults on the transcribed fix
+(a burst running on after an address error, AE not set, a faulting write still made, a
+16-byte unit checking word alignment, the byte rule at H'FFFFFF00-, SLEEP not ended,
+vector 9, and each field of `internal` dropped or garbled on load) and fault 69 ("a burst
+stops after one transfer"), whose text the fix changed. First run: 12 caught (cargo test
+4, rung 5 8) and 7 missed: the pending DMA address error, the LRU, the refresh's end,
+CMF, SSR and CHCR.TE as last read, the NMI edge detector. A same-chip round trip keeps
+those by itself, and the random fresh-chip programs never saved at a moment that needed
+them: real blind spots. The 8 `edge-fresh-*` scenarios save at exactly those moments;
+rerun, **7 of 7 caught**, all by rung 5. So 19 of 19; the control passes every rung.
+
+**What changed in the reference's traces** (new cache against old, by scenario key): 486
+identical, 38 new (the scenarios above), and 74 of the 80 fuzz traces changed. All 74
+because of R1, none because of R2: with the reference's `ChipState.internal` left out of
+captures (a scratch copy), all 80 fuzz traces are byte for byte the old ones. The cause is
+that a round trip into the **same** chip was not exact either: `load_state` set the FRT's
+and WDT's catch-up clocks to `chip.clock`, dropping the counts since their last catch-up
+(the reference's speed loop: FRC 71 instead of 144 after one round trip at step 300). The
+fuzz family's DMA addresses are always aligned, so R2 changes none of them. Rung 2's
+replay traces are identical; only their `.json` timing records differ.
 
 ## Rung 2: the MAME replays
 

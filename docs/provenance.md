@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Provenance
 
-sh2-rust is MIT (LICENSE). Its one source is **sh2-python** at `0d61a66` (MIT, the
+sh2-rust is MIT (LICENSE). Its one source is **sh2-python** at `8824075` (MIT, the
 same author): every file of `src/` transcribes the reference's file of the same
 name (bus.py, _module.py, state.py, cpu.py, _core.py, pipeline.py, _decode.py, the
 seven instruction families, the ten on-chip modules, disasm.py, harness.py), keeping

@@ -118,6 +118,15 @@ impl Sci {
         self.ssr = value_of(values, "SSR") as u32;
         self.rdr = value_of(values, "RDR") as u32;
     }
+
+    /// SSR as last read (its flags clear only after being read as 1).
+    pub fn internal(&self) -> Vec<i64> {
+        vec![self.ssr_read as i64]
+    }
+
+    pub fn load_internal(&mut self, values: &[i64]) {
+        self.ssr_read = values[0] as u32;
+    }
 }
 
 impl<B: Bus> Sh7604<B> {

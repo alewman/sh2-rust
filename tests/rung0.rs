@@ -59,6 +59,39 @@ fn a_state_round_trip_resumes_exactly() {
 }
 
 #[test]
+fn a_state_loaded_into_a_fresh_chip_continues_exactly() {
+    // The reference's tests/test_state.py (sh2-python 8824075): sh2-rust's request R1 took
+    // 267 states over 200 cached steps continuously and 295 after a fresh-chip restore.
+    for (cache, bus32x) in [(false, false), (true, false), (false, true), (true, true)] {
+        let setup = if bus32x { bench::setup_32x } else { bench::setup };
+        let mut a = setup(cache);
+        bench::run(&mut a, 1_000);
+        let saved = a.chip.capture_state();
+        let mut b = setup(cache);
+        b.chip.bus.low.copy_from_slice(&a.chip.bus.low);
+        b.chip.bus.high.copy_from_slice(&a.chip.bus.high);
+        b.chip.restore_state(&saved);
+        let states = |h: &mut Harness| -> Vec<i64> {
+            (0..400)
+                .map(|_| {
+                    if h.chip.pc == 0x100 + 2 * 13 {
+                        h.chip.pc = 0x100;
+                    }
+                    h.chip.step()
+                })
+                .collect()
+        };
+        let (first, again) = (states(&mut a), states(&mut b));
+        assert_eq!(first, again);
+        if cache && !bus32x {
+            assert_eq!(first[..200].iter().sum::<i64>(), 267);
+        }
+        assert_eq!(a.chip.capture_state(), b.chip.capture_state());
+        assert_eq!(a.chip.bus.high, b.chip.bus.high);
+    }
+}
+
+#[test]
 fn the_harness_stops_on_a_branch_to_itself() {
     let mut image = vec![0u8; 0x200];
     image[..8].copy_from_slice(&[0, 0, 1, 0, 0x06, 0, 0x80, 0]);

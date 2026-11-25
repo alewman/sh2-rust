@@ -303,3 +303,15 @@ impl<B: Bus> Sh7604<B> {
         frt.clock = self.clock;
     }
 }
+
+impl Frt {
+    /// The clock FRC was last counted to, and FTCSR as last read.
+    pub fn internal(&self) -> Vec<i64> {
+        vec![self.clock, self.flags_read as i64]
+    }
+
+    pub fn load_internal(&mut self, values: &[i64]) {
+        self.clock = values[0];
+        self.flags_read = values[1] as u32;
+    }
+}

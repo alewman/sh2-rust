@@ -153,3 +153,14 @@ impl<B: Bus> Sh7604<B> {
         self.wdt.clock = self.clock;
     }
 }
+
+impl Wdt {
+    /// The clock WTCNT was last counted to.
+    pub fn internal(&self) -> Vec<i64> {
+        vec![self.clock]
+    }
+
+    pub fn load_internal(&mut self, values: &[i64]) {
+        self.clock = values[0];
+    }
+}

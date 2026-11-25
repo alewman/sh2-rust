@@ -10,7 +10,7 @@
 #   JOBS              parallel processes (default 8; the machine is shared)
 ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 SH2_PYTHON=${SH2_PYTHON:-"$ROOT/../sh2-python"}
-SH2_PYTHON_PIN=${SH2_PYTHON_PIN:-0d61a66f2516a596a3c874e1dae79c79347e4ff3}
+SH2_PYTHON_PIN=${SH2_PYTHON_PIN:-8824075c090795bfb43813a6def540e12095cb3e}
 REFERENCE_PYTHON=${REFERENCE_PYTHON:-"$SH2_PYTHON/.venv-pypy/bin/python"}
 SH2_MAME_TRACES=${SH2_MAME_TRACES:-"$SH2_PYTHON/tests/mame_traces"}
 JOBS=${JOBS:-8}

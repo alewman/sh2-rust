@@ -61,6 +61,7 @@ pub const NEVER: i64 = 1 << 62;
 pub const VECTOR_ILLEGAL: u32 = 4; // general illegal instruction (HM table 4.3)
 pub const VECTOR_SLOT_ILLEGAL: u32 = 6;
 pub const VECTOR_ADDRESS_ERROR: u32 = 9;
+pub const VECTOR_DMA_ADDRESS_ERROR: u32 = 10; // HM table 4.3
 pub const VECTOR_NMI: u32 = 11;
 pub const IRL_VECTOR_BASE: u32 = 64; // IRL1 -> 64, IRL2-3 -> 65, ... IRL14-15 -> 71 (HM table 5.3)
 
@@ -108,6 +109,19 @@ impl<B: Bus> Sh7604<B> {
                 self.address_error = false;
                 let pc = self.pc;
                 self.exception(VECTOR_ADDRESS_ERROR, pc, -1, ADDRESS_ERROR, -1);
+                self.p_pc = self.pc;
+                return self.clock - start;
+            }
+            if self.dma_address_error {
+                // DOC: HM 4.1 (table 4.1: below the CPU's address error, above every
+                // interrupt; table 4.2: taken when the instruction under way ends, so not
+                // between a delayed branch and its slot, HM 4.6.1), HM 4.3.2 (the saved PC
+                // is the next instruction's), HM 14.3.2 (it ends SLEEP). Entry as for the
+                // CPU's address error (PM figure 7.95).
+                self.dma_address_error = false;
+                self.sleeping = false;
+                let pc = self.pc;
+                self.exception(VECTOR_DMA_ADDRESS_ERROR, pc, -1, ADDRESS_ERROR, -1);
                 self.p_pc = self.pc;
                 return self.clock - start;
             }
@@ -839,6 +853,22 @@ impl<B: Bus> Sh7604<B> {
     }
 
     // -- DMA accesses (the DMAC's side of the internal bus) -------------------------------
+
+    /// Whether a DMAC access is an address error (DOC: HM table 4.6, "CPU or DMAC").
+    ///
+    /// A word at an odd address, a longword off a longword boundary (a 16-byte unit is
+    /// four longword accesses, the table's note 2), a byte at H'FFFFFF00-H'FFFFFFFF, a
+    /// longword at H'FFFFFE00-H'FFFFFEFF. The table's other data rows name PC-relative
+    /// addressing and TAS.B, which only the CPU makes.
+    pub(crate) fn dma_address_fault(address: u32, width: u32) -> bool {
+        if address & ((width >> 3) - 1) != 0 {
+            return true;
+        }
+        if address >= 0xFFFFFE00 {
+            return (width == 8 && address >= 0xFFFFFF00) || (width == 32 && address < 0xFFFFFF00);
+        }
+        false
+    }
 
     pub(crate) fn dma_read(&mut self, address: u32, width: u32, kind: u32) -> u32 {
         let space = address >> 29;
