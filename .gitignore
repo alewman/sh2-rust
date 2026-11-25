@@ -1,0 +1,4 @@
+target/
+external/
+trash/
+__pycache__/
