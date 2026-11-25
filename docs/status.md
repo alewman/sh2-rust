@@ -40,8 +40,13 @@ Every number the reference records, exactly. The lockstep window is 2,000,000 in
 per cart: the first 300,000 are the 32X boot ROM, the same in all four (1,084,366
 identical callbacks each), so a shorter window would not reach the games' code. The
 seeded faults use the 300,000 window (it is the last rung they reach). The replays are bound by reading the
-4-5 GB logs (about 180,000 instructions/s). Not run here: the `--cache` replays with the
-boot ROM and cartridge preloaded (the reference ran BC Racers and Doom that way).
+4-5 GB logs (about 180,000 instructions/s). With the cache on (`--cache`, the master boot
+ROM `32x_m_bios.bin` from `MAME_ROMPATH`'s `32x.zip`, extracted to scratch at run time,
+`--seed`ed at H'00000000 and the cartridge at H'02000000), as the reference ran them:
+BC Racers 30,164,032 instructions, the same 58 C12 events, nothing else (190 s); Doom
+34,555,701, nothing attributed (240 s). The same as the reference's cache-on replays.
+Knuckles' Chaotix and Virtua Racing Deluxe were not run with the cache (nor were they in
+the reference).
 
 ## Speed
 

@@ -17,6 +17,11 @@ Families (one JSON file each; scripts/reference_trace.py has the format):
   CPS3-like board of validation/rung4/dn.py (memory images as it loads them).
 - ``bench-*``: benchmarks/harness_speed.py's loop on the minimal harness, cache off and
   on.
+- ``edge-*``: short programs for the paths random programs seldom reach: PC in on-chip
+  space, odd or in the arrays; wrong-size on-chip accesses; the purge, address- and
+  data-array and reserved spaces; TAS.B off memory; illegal slots, undefined code,
+  interrupts held off by slots and LDC/STS, external vectors, NMI edges, SLEEP, TRAPA,
+  manual reset, DIVU overflow, module access sizes, BCR1.MASTER.
 - ``fuzz-*``: seeded random programs over every form, with random BSC, cache, FRT,
   WDT, INTC, DMAC, DIVU and SCI settings, pins changed between steps, save-state round
   trips, direct on-chip register accesses and resets.
@@ -286,6 +291,90 @@ def rung4_family(root: Path, tp, out: Path) -> int:
     return count + 1
 
 
+# -- edges: the paths random programs seldom reach -------------------------------------------------
+
+EDGE_CODE = 0x06000100
+EDGE_VBR = 0x06004000
+EDGE_HANDLER = 0x06005000
+
+
+def edge_scenario(ws: list[int], regs: dict[int, int], extra: list, steps: int = 40,
+                  options: dict | None = None, handler: list[int] | None = None) -> dict:  # fmt: skip
+    """A program at H'06000100 on two RAM areas, every vector at a handler that returns."""
+    reset = struct.pack(">IIII", EDGE_CODE, 0x06008000, EDGE_CODE, 0x06008000)
+    vectors = struct.pack(">I", EDGE_HANDLER) * 256
+    handler = handler or [0x0009, 0x002B, 0x0009]  # NOP; RTE; NOP
+    regions = [
+        {"base": 0, "size": 0x10000, "span": 0x02000000, "chunks": [[0, reset.hex()]]},
+        {"base": 0x06000000, "size": 0x10000, "span": 0x02000000,
+         "chunks": [[EDGE_CODE - 0x06000000, words(ws)], [EDGE_VBR - 0x06000000, vectors.hex()],
+                    [EDGE_HANDLER - 0x06000000, words(handler)]]},
+    ]  # fmt: skip
+    ops: list = [["reset", True], ["set", "vbr", EDGE_VBR], ["set", "pipeline_log", 1]]
+    ops += [["r", n, v] for n, v in regs.items()]
+    ops += extra + [["step", steps]]
+    return {"board": {"regions": regions, "area_waits": [1, 0, 0, 1]}, "options": options or {}, "ops": ops, "slice": 0}
+
+
+def edges_family(out: Path) -> int:
+    nop, rte = 0x0009, 0x002B
+    cases = {
+        # PC into on-chip space, odd, the arrays, cache-through (HM table 4.6, 8.2)
+        "jmp-onchip": ([0x412B, nop, nop], {1: 0xFFFFFE10}, []),
+        "jmp-onchip-top": ([0x412B, nop], {1: 0xFFFFFFF0}, []),
+        "jmp-odd": ([0x412B, nop], {1: 0x06000201}, []),
+        "jmp-data-array": ([0x412B, nop], {1: 0xC0000000}, [["cache_put", 0, 32, 0x0009000B], ["cache_put", 4, 32, 0x00090009]]),
+        "jmp-through": ([0x412B, nop], {1: 0x26000110}, []),
+        "jmp-purge-space": ([0x412B, nop], {1: 0x46000110}, []),
+        # data accesses of the wrong size or alignment, and the odd spaces
+        "long-onchip-byte-half": ([0x6212, nop, nop], {1: 0xFFFFFE10}, []),
+        "byte-onchip-long-half": ([0x6210, nop, nop], {1: 0xFFFFFF00}, []),
+        "word-odd": ([0x6211, nop, nop], {1: 0x06000301}, []),
+        "long-unaligned": ([0x6212, 0x2122, nop], {1: 0x06000302}, []),
+        "store-odd-in-slot": ([0xA002, 0x2122, nop, nop, nop], {1: 0x06000303}, []),
+        "reads-odd-spaces": ([0x6212, 0x6312, 0x6412, 0x6512, 0x6611, 0x6712, 0x6812, nop],
+                             {1: 0x40000100}, [["r", 1, 0x40000100]]),
+        "spaces": ([0x6512, 0x6612, 0x6711, 0x2522, 0x6812, 0x2321, 0x6932, nop, nop],
+                   {1: 0x60000040, 2: 0xA0000000, 3: 0xC0000010}, [["write", 0xFFFFFE92, 8, 0x01]]),
+        "purge-write": ([0x6212, 0x2322, 0x6412, nop], {1: 0x06000300, 2: 0x46000300, 3: 0x1234}, [["write", 0xFFFFFE92, 8, 0x01]]),
+        "tas-spaces": ([0x411B, 0x421B, 0x431B, 0x441B, nop], {1: 0xFFFFFE92, 2: 0xC0000000, 3: 0x60000000, 4: 0x06000400}, []),
+        "tas-cached": ([0x6142, 0x441B, 0x6142, nop], {4: 0x06000400}, [["write", 0xFFFFFE92, 8, 0x01]]),
+        "two-way-ram": ([0x2122, 0x6312, nop], {1: 0xC0000010, 2: 0x5A5A}, [["write", 0xFFFFFE92, 8, 0x09]]),
+        "id-od": ([0x6312, 0x6312, nop], {1: 0x06000400}, [["write", 0xFFFFFE92, 8, 0x07]]),
+        # slots: illegal instructions, undefined code, interrupts held off
+        "illegal-slot": ([0xA002, 0xA002, nop, nop, nop], {}, []),
+        "undefined-in-slot": ([0xA002, 0xFFFF, nop, nop, nop], {}, []),
+        "undefined": ([0xFFFF, nop, nop], {}, []),
+        "bts-not-taken-then-branch": ([0x8D02, 0xA002, nop, nop, nop], {}, [["set", "sr", 0xF0]]),
+        "irq-held-by-slot-and-ldc": ([0xA002, nop, nop, 0x411E, nop, nop, nop], {1: 0}, [["set", "sr", 0], ["set", "irl", 9]]),
+        "irq-after-sts": ([0x011A, nop, nop], {}, [["set", "sr", 0x50], ["set", "irl", 9]]),
+        "irq-vecmd": ([nop, nop, nop], {}, [["write", 0xFFFFFEE1, 8, 1], ["set", "sr", 0], ["set", "irl", 7]]),
+        "irq-onchip-tie": ([nop, nop, nop, nop], {}, [["write", 0xFFFFFE60, 8, 0x07], ["write", 0xFFFFFE10, 8, 0x02],
+                                                      ["write", 0xFFFFFE16, 8, 0], ["set", "sr", 0], ["set", "irl", 7]]),
+        "nmi-falling": ([nop, nop, nop, nop], {}, [["set", "nmi", 0]]),
+        "nmi-rising": ([nop, nop, nop, nop], {}, [["write", 0xFFFFFEE0, 8, 1], ["set", "nmi", 0], ["step", 2], ["set", "nmi", 1]]),
+        "sleep-wakes": ([0x001B, nop, nop], {}, [["set", "sr", 0x00]] + [["step", 5], ["set", "irl", 3]]),
+        "sleep-masked": ([0x001B, nop], {}, [["set", "sr", 0xF0]]),
+        "trapa": ([0xC320, nop, nop], {}, []),
+        "manual-reset": ([nop, nop, nop], {}, [["step", 3], ["reset", False]]),
+        "divu-overflow": ([nop, nop], {}, [["write", 0xFFFFFF08, 32, 2], ["write", 0xFFFFFF00, 32, 0],
+                                           ["write", 0xFFFFFF04, 32, 0x80000000], ["read", 0xFFFFFF14, 32], ["read", 0xFFFFFF10, 32],
+                                           ["write", 0xFFFFFF00, 32, 0xFFFFFFFF], ["write", 0xFFFFFF10, 32, 0x80000000],
+                                           ["write", 0xFFFFFF14, 32, 0], ["read", 0xFFFFFF14, 32]]),
+        "module-sizes": ([nop], {}, [["read", 0xFFFFFF40, 16], ["write", 0xFFFFFF40, 16, 0x1234], ["read", 0xFFFFFF40, 32],
+                                     ["read", 0xFFFFFE80, 16], ["write", 0xFFFFFE80, 8, 0xA5], ["read", 0xFFFFFFE2, 16],
+                                     ["write", 0xFFFFFFE0, 16, 0x0001], ["read", 0xFFFFFE91, 8], ["write", 0xFFFFFE91, 8, 0xFF],
+                                     ["read", 0xFFFFFE91, 8], ["read", 0xFFFFFE71, 8], ["write", 0xFFFFFE71, 8, 0xFF],
+                                     ["read", 0xFFFFFE71, 8], ["read", 0xFFFFFE06, 8], ["read", 0xFFFFFF1C, 32],
+                                     ["read", 0xFFFF8000, 16], ["write", 0xFFFF8000, 16, 1]]),
+    }  # fmt: skip
+    for name, (ws, regs, extra) in cases.items():
+        write(out, f"edge-{name}", edge_scenario(ws + [nop] * 4, regs, extra))
+    for mode in ("slave", "master"):
+        write(out, f"edge-bcr1-{mode}", edge_scenario([nop] * 4, {}, [["read", 0xFFFFFFE0, 32]], options={"mode": mode}))
+    return len(cases) + 2
+
+
 # -- seeded fuzz ---------------------------------------------------------------------------------
 
 AREA_BASES = (0x00000000, 0x02000000, 0x04000000, 0x06000000)
@@ -480,13 +569,13 @@ def main() -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--fuzz", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "fuzz"), action="append")
+    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz"), action="append")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     root = args.reference
     sys.path.insert(0, str(root / "src"))
     sys.path.insert(0, str(root / "tests"))
-    families = args.only or ["pipeline", "bench", "rung4", "fuzz"]
+    families = args.only or ["pipeline", "bench", "rung4", "edges", "fuzz"]
     total = 0
     if "pipeline" in families:
         import test_pipeline
@@ -498,6 +587,8 @@ def main() -> int:
         import test_pipeline
 
         total += rung4_family(root, test_pipeline, args.out)
+    if "edges" in families:
+        total += edges_family(args.out)
     if "fuzz" in families and args.fuzz:
         from sh2_python._decode import FORMS
 
