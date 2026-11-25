@@ -11,6 +11,10 @@
 //! tooling `disasm` and `harness`. The reference's `debug.py`, `trace.py`, `console.py`
 //! and `__main__.py` are tools, not behaviour, and are not transcribed (README).
 
+// A transcription keeps the reference's shape where clippy would rewrite it (its
+// clamps as if/else, a variable set in branches, a loop over an index): charter, x-rust.
+#![allow(clippy::manual_clamp, clippy::needless_late_init, clippy::needless_range_loop)]
+
 pub mod arith;
 pub mod bench;
 pub mod branch;

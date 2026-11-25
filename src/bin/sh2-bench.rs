@@ -28,6 +28,7 @@ fn main() {
     let mut steps: u64 = 20_000_000;
     let mut runs = 5;
     let mut cache = false;
+    let mut bus32x = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -43,6 +44,10 @@ fn main() {
                 cache = true;
                 i += 1;
             }
+            "--32x" => {
+                bus32x = true;
+                i += 1;
+            }
             other => panic!("unknown argument {other}"),
         }
     }
@@ -50,7 +55,7 @@ fn main() {
     let mut cpu = Vec::new();
     let mut clock = 0;
     for _ in 0..runs {
-        let mut harness = sh2::bench::setup(cache);
+        let mut harness = if bus32x { sh2::bench::setup_32x(cache) } else { sh2::bench::setup(cache) };
         let (w0, c0) = (Instant::now(), cpu_seconds());
         clock = sh2::bench::run(&mut harness, steps);
         wall.push(steps as f64 / w0.elapsed().as_secs_f64());
@@ -65,7 +70,12 @@ fn main() {
     println!(
         "sh2-bench: {} cache, {steps} steps x {runs} runs: best {:.0} instructions/s wall (median {:.0}); \
          best {:.0} by CPU time; {:.3} SH-2 states per instruction; load average {}",
-        if cache { "on" } else { "off" },
+        match (bus32x, cache) {
+            (true, true) => "32X bus (SDRAM, refresh), on",
+            (true, false) => "32X bus (SDRAM, refresh), off",
+            (false, true) => "on",
+            (false, false) => "off",
+        },
         wall[0],
         wall[wall.len() / 2],
         cpu.first().copied().unwrap_or(0.0),

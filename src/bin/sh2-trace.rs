@@ -468,8 +468,72 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
+/// Rung 0: every table the core decodes with (scripts/tables_reference.py's format).
+fn tables(out: &Path) {
+    use sh2::cpu::tables;
+    use sh2::decode::FORMS;
+    use sh2::disasm::disassemble_word;
+    use sh2::pipeline::{plan_index, plans, CLASSES, EXCEPTIONS};
+    let t = tables();
+    let mut text = String::new();
+    let target = |i: &sh2::disasm::Instruction| i.target.map(|v| v as i64).unwrap_or(-1);
+    for op in 0..0x10000usize {
+        let name = match t.index[op] {
+            Some(n) => FORMS[n as usize].handler,
+            None => "_illegal",
+        };
+        let a = disassemble_word(op as u32, 0x06001000);
+        let b = disassemble_word(op as u32, 0x06001002);
+        text += &format!(
+            "{:04x} {} {} {} {} {} {} [{}] {} [{}] {}\n",
+            op,
+            name,
+            t.plan[op].name,
+            t.load_dest[op],
+            t.uses[op],
+            t.slot_illegal[op],
+            t.blocks[op],
+            a.text(),
+            target(&a),
+            b.text(),
+            target(&b)
+        );
+    }
+    for c in CLASSES.iter().chain(EXCEPTIONS.iter()) {
+        let p = &plans()[plan_index(c.name)];
+        let mas: Vec<String> = p.mas.iter().map(|m| m.to_string()).collect();
+        text += &format!(
+            "class {} [{}] [{}] {} {} {} [{}] plan [{}] {} {} {} {} {}\n",
+            c.name,
+            c.category,
+            c.stages,
+            c.states,
+            c.next_id_stall,
+            c.mm,
+            c.figure,
+            mas.join(","),
+            p.stall,
+            p.mul,
+            p.mm,
+            p.kind,
+            p.tail
+        );
+    }
+    let out_text = Out { text: Vec::new(), slice: 0, crc: 0, lines: 0, number: 0 };
+    let chip = Sh7604::new(Board::new(&Value::Null, out_text), Options::default());
+    for i in 0..512u32 {
+        let name = chip.module_at(0xFFFFFE00 + i).map(|m| m.name()).unwrap_or("-");
+        text += &format!("onchip {:08x} {}\n", 0xFFFFFE00 + i, name);
+    }
+    fs::write(out, text).unwrap();
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args[1] == "--tables" {
+        tables(Path::new(&args[2]));
+        return;
+    }
     let out_dir = Path::new(&args[1]);
     fs::create_dir_all(out_dir).unwrap();
     for path in &args[2..] {

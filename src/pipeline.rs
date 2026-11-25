@@ -106,7 +106,15 @@ pub struct PipelineClass {
     pub figure: &'static str,
 }
 
-const fn c(name: &'static str, category: &'static str, stages: &'static str, states: i64, stall: i64, mm: i64, figure: &'static str) -> PipelineClass {
+const fn c(
+    name: &'static str,
+    category: &'static str,
+    stages: &'static str,
+    states: i64,
+    stall: i64,
+    mm: i64,
+    figure: &'static str,
+) -> PipelineClass {
     PipelineClass { name, category, stages, states, next_id_stall: stall, mm, figure }
 }
 
@@ -207,7 +215,15 @@ pub fn plan(pclass: &PipelineClass) -> Plan {
     let mas: Vec<i64> = after_id.iter().enumerate().filter(|(_, s)| **s == "MA").map(|(i, _)| i as i64).collect();
     let tail = after_id.iter().enumerate().filter(|(_, s)| **s != "mm").map(|(i, _)| i as i64).max().unwrap();
     let stall = if pclass.name == "sleep" { 2 } else { pclass.next_id_stall }; // SLEEP: 3 states
-    Plan { mas, stall, mul: multiplier_ma(pclass.name), mm: pclass.mm, kind: kind_of(pclass.name), tail, name: pclass.name }
+    Plan {
+        mas,
+        stall,
+        mul: multiplier_ma(pclass.name),
+        mm: pclass.mm,
+        kind: kind_of(pclass.name),
+        tail,
+        name: pclass.name,
+    }
 }
 
 /// ``PLANS``: every class's plan, CLASSES then EXCEPTIONS, in that order.

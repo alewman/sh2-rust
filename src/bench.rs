@@ -61,6 +61,29 @@ pub fn setup(cache: bool) -> Harness {
     harness
 }
 
+/// The same loop with the 32X's bus (not the reference's benchmark: a second workload
+/// for the speed report). Area 0 16 bits wide (the cartridge), the 32X boot ROMs' BSC
+/// settings (sh2-python docs/timing.md, "Synchronous DRAM": BCR1 = H'0001, BCR2 =
+/// H'00A8, WCR = H'0055, MCR = H'0AB8, RTCOR = H'59, RTCSR = H'08: CS3 synchronous DRAM
+/// with refresh), the cache on or off, the buffer in SDRAM.
+pub fn setup_32x(cache: bool) -> Harness {
+    let options = Options { area0_width: 16, ..Options::default() };
+    let mut harness = Harness::new(&program(), 0, Vec::new(), options);
+    let chip = &mut harness.chip;
+    chip.reset(true);
+    for (address, value) in
+        [(0xFFFFFFE0u32, 0x0001u32), (0xFFFFFFE4, 0x00A8), (0xFFFFFFE8, 0x0055), (0xFFFFFFEC, 0x0AB8)]
+    {
+        chip.write(address, 32, 0xA55A0000 | value);
+    }
+    chip.write(0xFFFFFFF8, 32, 0xA55A0059);
+    chip.write(0xFFFFFFF0, 32, 0xA55A0008);
+    if cache {
+        chip.write(0xFFFFFE92, 8, 0x11);
+    }
+    harness
+}
+
 /// ``steps`` instructions of the loop (the BRA $ starts it again); returns the chip's
 /// clock afterwards, so the work cannot be optimised away.
 pub fn run(harness: &mut Harness, steps: u64) -> i64 {

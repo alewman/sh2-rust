@@ -61,7 +61,13 @@ pub fn disassemble_word(opcode: u32, address: u32) -> Instruction {
     let opcode = opcode & 0xFFFF;
     let form = match tables().index[opcode as usize] {
         None => {
-            return Instruction { address, opcode, mnemonic: ".word".into(), operands: format!("${opcode:04X}"), target: None }
+            return Instruction {
+                address,
+                opcode,
+                mnemonic: ".word".into(),
+                operands: format!("${opcode:04X}"),
+                target: None,
+            }
         }
         Some(n) => &FORMS[n as usize],
     };

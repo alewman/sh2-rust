@@ -228,7 +228,8 @@ impl<B: Bus> Sh7604<B> {
     pub(crate) fn dmac_write(&mut self, address: u32, width: u32, value: u32) {
         if address == 0xFFFFFE71 || address == 0xFFFFFE72 {
             if width == 8 {
-                self.dmac.channels[(address - 0xFFFFFE71) as usize].drcr = value & 3; // RS1-0
+                self.dmac.channels[(address - 0xFFFFFE71) as usize].drcr = value & 3;
+                // RS1-0
             }
             return;
         }

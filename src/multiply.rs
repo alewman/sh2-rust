@@ -51,7 +51,8 @@ impl<B: Bus> Sh7604<B> {
 
     /// MULU.W Rm,Rn -- unsigned 16 x 16 of the low words -> MACL; MACH unchanged (PM 6.40).
     pub(crate) fn op_mulu_w(&mut self, op: u32) {
-        self.macl = (self.r[((op >> 8) & 15) as usize] & 0xFFFF).wrapping_mul(self.r[((op >> 4) & 15) as usize] & 0xFFFF);
+        self.macl =
+            (self.r[((op >> 8) & 15) as usize] & 0xFFFF).wrapping_mul(self.r[((op >> 4) & 15) as usize] & 0xFFFF);
     }
 
     /// DMULS.L Rm,Rn -- signed 32 x 32 -> the 64-bit MACH:MACL (PM 6.20).

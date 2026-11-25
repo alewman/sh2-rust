@@ -118,7 +118,8 @@ impl Iterator for LogReader {
                     for (i, v) in values[..23].iter().enumerate() {
                         regs[i] = u32::from_str_radix(v, 16).unwrap();
                     }
-                    let previous = self.group.replace(Group { regs: Some(regs), line: self.number, accesses: Vec::new() });
+                    let previous =
+                        self.group.replace(Group { regs: Some(regs), line: self.number, accesses: Vec::new() });
                     return previous;
                 }
                 "R" | "W" | "IR" | "IW" => {
@@ -223,7 +224,8 @@ impl Bus for Host {
                     return theirs;
                 }
                 if theirs != value {
-                    self.mismatch = Some(format!("on-chip read {address:08X}/{width}: core {value:X}, MAME {theirs:X}"));
+                    self.mismatch =
+                        Some(format!("on-chip read {address:08X}/{width}: core {value:X}, MAME {theirs:X}"));
                 }
             }
         }
@@ -327,7 +329,11 @@ fn main() {
             }
             "--seed" => {
                 let (file, at) = args[i + 1].rsplit_once('@').unwrap();
-                let at = if let Some(hex) = at.strip_prefix("0x") { usize::from_str_radix(hex, 16).unwrap() } else { at.parse().unwrap() };
+                let at = if let Some(hex) = at.strip_prefix("0x") {
+                    usize::from_str_radix(hex, 16).unwrap()
+                } else {
+                    at.parse().unwrap()
+                };
                 seeds.push((file.to_string(), at));
                 i += 2;
             }
@@ -432,7 +438,8 @@ fn main() {
         if replay.chip.pc != expected[0] && tail.len() >= 3 {
             // Interrupt entry: two pushes then a vector read end the group.
             let t = &tail[tail.len() - 3..];
-            entry = (t[0].0, t[1].0, t[2].0) == (b'W', b'W', b'R') && (t[2].1 as i64 - expected[4] as i64).rem_euclid(4) == 0;
+            entry = (t[0].0, t[1].0, t[2].0) == (b'W', b'W', b'R')
+                && (t[2].1 as i64 - expected[4] as i64).rem_euclid(4) == 0;
             if entry {
                 let vector = ((t[2].1 as i64 - expected[4] as i64) & 0x1FFFFFFF) >> 2;
                 let level = (expected[1] >> 4) & 15;
@@ -476,7 +483,10 @@ fn main() {
         }
         if !unmatched.is_empty() && !replay.chip.dmac.active {
             unmatched.sort();
-            problems.push(format!("MAME writes the core did not make: {}", python_list(&unmatched[..unmatched.len().min(4)])));
+            problems.push(format!(
+                "MAME writes the core did not make: {}",
+                python_list(&unmatched[..unmatched.len().min(4)])
+            ));
         } else if !unmatched.is_empty() {
             *replay.counts.entry("dma-writes".to_string()).or_insert(0) += 1;
             if !replay.order.contains(&"dma-writes".to_string()) {
@@ -506,7 +516,8 @@ fn main() {
     }
     let elapsed = started.elapsed().as_secs_f64();
     let attributed: Vec<String> = replay.order.iter().map(|k| format!("  \"{k}\": {}", replay.counts[k])).collect();
-    let first: Vec<String> = replay.order.iter().filter_map(|k| replay.first.get(k).map(|t| format!("  \"{k}\": \"{t}\""))).collect();
+    let first: Vec<String> =
+        replay.order.iter().filter_map(|k| replay.first.get(k).map(|t| format!("  \"{k}\": \"{t}\""))).collect();
     let substituted: Vec<String> = replay.chip.bus.substituted.iter().map(|(k, v)| format!("  \"{k}\": {v}")).collect();
     println!("{{");
     println!(" \"log\": \"{log}\",");
@@ -520,7 +531,9 @@ fn main() {
     println!(" \"substituted_onchip_reads\": {{\n{}\n }},", substituted.join(",\n"));
     match &stop {
         None => println!(" \"stopped_at\": null"),
-        Some((text, problems)) => println!(" \"stopped_at\": {{\"instruction\": \"{text}\", \"differences\": {problems:?}}}"),
+        Some((text, problems)) => {
+            println!(" \"stopped_at\": {{\"instruction\": \"{text}\", \"differences\": {problems:?}}}")
+        }
     }
     println!("}}");
     std::process::exit(if stop.is_none() { 0 } else { 1 });

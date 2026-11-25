@@ -445,7 +445,8 @@ impl<B: Bus> Sh7604<B> {
     /// ``self.read(address, width, kind)``: the board's read callback, with the chip's
     /// clock, wait and pins visible to it.
     pub(crate) fn call_read(&mut self, address: u32, width: u32, kind: u32) -> u32 {
-        let mut cx = BusContext { clock: self.clock, wait: self.wait, cycle_states: self.bsc.cycle_states, pins: self.pins() };
+        let mut cx =
+            BusContext { clock: self.clock, wait: self.wait, cycle_states: self.bsc.cycle_states, pins: self.pins() };
         let value = self.bus.read(address, width, kind, &mut cx);
         self.wait = cx.wait;
         self.set_pins(cx.pins);
@@ -454,7 +455,8 @@ impl<B: Bus> Sh7604<B> {
 
     /// ``self.write(address, width, value, kind)``.
     pub(crate) fn call_write(&mut self, address: u32, width: u32, value: u32, kind: u32) {
-        let mut cx = BusContext { clock: self.clock, wait: self.wait, cycle_states: self.bsc.cycle_states, pins: self.pins() };
+        let mut cx =
+            BusContext { clock: self.clock, wait: self.wait, cycle_states: self.bsc.cycle_states, pins: self.pins() };
         self.bus.write(address, width, value, kind, &mut cx);
         self.wait = cx.wait;
         self.set_pins(cx.pins);

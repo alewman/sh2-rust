@@ -69,7 +69,12 @@ fn parse_case(line: &str) -> Case {
             words.push((u32::from_str_radix(a, 16).unwrap(), u32::from_str_radix(v, 16).unwrap()));
         }
     }
-    let landings = fields[l + 1..].join(",").split(',').filter(|t| !t.is_empty()).map(|t| u32::from_str_radix(t, 16).unwrap()).collect();
+    let landings = fields[l + 1..]
+        .join(",")
+        .split(',')
+        .filter(|t| !t.is_empty())
+        .map(|t| u32::from_str_radix(t, 16).unwrap())
+        .collect();
     Case { id: fields[1].parse().unwrap(), seed: u32::from_str_radix(fields[2], 16).unwrap(), values, words, landings }
 }
 
@@ -203,7 +208,8 @@ fn main() {
             other => panic!("unknown argument {other}"),
         }
     }
-    let cases: Vec<Case> = lines(&args[1]).iter().filter(|l| l.starts_with("C ")).step_by(step).map(|l| parse_case(l)).collect();
+    let cases: Vec<Case> =
+        lines(&args[1]).iter().filter(|l| l.starts_with("C ")).step_by(step).map(|l| parse_case(l)).collect();
     let mut expected = BTreeMap::new();
     for line in lines(&args[2]) {
         let mut parts = line.splitn(3, ' ');

@@ -872,7 +872,8 @@ impl<B: Bus> Sh7604<B> {
             let area = ((address >> 25) & 3) as usize;
             let port = self.bsc.widths[area];
             let per = (32 / port) as usize;
-            let calls: Vec<(u32, u32, u32)> = (0..4 * per as u32).map(|i| (address + i * (port >> 3), port, kind)).collect();
+            let calls: Vec<(u32, u32, u32)> =
+                (0..4 * per as u32).map(|i| (address + i * (port >> 3), port, kind)).collect();
             let values = self.sdram_burst(address, &calls, area);
             if self.clock >= self.bsc_due {
                 self.refresh_after();

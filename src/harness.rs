@@ -172,6 +172,13 @@ impl Harness {
             steps += 1;
         }
         let chip = &self.chip;
-        RunResult { reason, r0: chip.r[0], pc: chip.pc, states: chip.clock - start, steps, ftoa: chip.bus.ftoa_log.clone() }
+        RunResult {
+            reason,
+            r0: chip.r[0],
+            pc: chip.pc,
+            states: chip.clock - start,
+            steps,
+            ftoa: chip.bus.ftoa_log.clone(),
+        }
     }
 }

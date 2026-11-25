@@ -347,12 +347,12 @@ def fuzz_scenario(forms, seed: int) -> dict:
             out.append(["write", 0xFFFFFFE4, 32, key | rng.getrandbits(16)])  # BCR2
         if rng.random() < 0.7:
             out.append(["write", 0xFFFFFFE8, 32, key | rng.getrandbits(16)])  # WCR
-        if rng.random() < 0.4:
+        if rng.random() < 0.6:
             # Synchronous DRAM (the 32X's settings and others) with refresh.
             out.append(["write", 0xFFFFFFEC, 32, key | rng.choice((0x0AB8, 0x0AB8, rng.getrandbits(16) | 0x0008))])
             out.append(["write", 0xFFFFFFE0, 32, key | rng.choice((0x0001, 0x0004, 0x0005, rng.getrandbits(16)))])
-            out.append(["write", 0xFFFFFFF8, 32, key | rng.randrange(1, 0x100)])  # RTCOR
-            out.append(["write", 0xFFFFFFF0, 32, key | rng.choice((0x08, 0x10, 0x48, 0x50, 0x18))])
+            out.append(["write", 0xFFFFFFF8, 32, key | rng.choice((rng.randrange(1, 0x40), rng.randrange(1, 0x100)))])  # RTCOR
+            out.append(["write", 0xFFFFFFF0, 32, key | rng.choice((0x08, 0x08, 0x48, 0x10, 0x50, 0x18))])
         elif rng.random() < 0.5:
             out.append(["write", 0xFFFFFFE0, 32, key | rng.getrandbits(16)])
         return out
@@ -364,9 +364,11 @@ def fuzz_scenario(forms, seed: int) -> dict:
         if rng.random() < 0.6:  # FRT
             out.append(["write", 0xFFFFFE16, 8, rng.randrange(0, 3)])  # TCR
             out.append(["write", 0xFFFFFE17, 8, rng.getrandbits(8)])  # TOCR
-            out.append(["write", 0xFFFFFE14, 8, rng.getrandbits(8)])  # OCRA/B high
-            out.append(["write", 0xFFFFFE15, 8, rng.getrandbits(8)])
-            out.append(["write", 0xFFFFFE11, 8, rng.choice((0, 1))])  # CCLRA
+            for _ in range(rng.choice((1, 2))):  # OCRA, then OCRB when TOCR.OCRS is set
+                out.append(["write", 0xFFFFFE14, 8, rng.choice((0, 0, rng.getrandbits(8)))])  # high
+                out.append(["write", 0xFFFFFE15, 8, rng.getrandbits(8)])
+                out.append(["write", 0xFFFFFE17, 8, rng.getrandbits(8)])  # TOCR: OCRS, OLVLA/B
+            out.append(["write", 0xFFFFFE11, 8, rng.choice((0, 1, 1))])  # CCLRA
             out.append(["write", 0xFFFFFE10, 8, rng.getrandbits(8)])  # TIER
         if rng.random() < 0.5:  # WDT
             out.append(["write", 0xFFFFFE80, 16, 0x5A00 | rng.getrandbits(8)])
@@ -393,7 +395,11 @@ def fuzz_scenario(forms, seed: int) -> dict:
                     base = 0xFFFFFF80 + 0x10 * ch
                     out.append(["write", base, 32, sar])
                     out.append(["write", base + 4, 32, dar])
-                    out.append(["write", base + 8, 32, rng.randrange(1, 12)])
+                    # A 16-byte unit counts TCR down by 4 (HM 9.2.3: "set the count to 4
+                    # times the number of transfers"); any other count wraps past 0 and
+                    # runs some 4M transfers in one step, in both cores.
+                    count = 4 * rng.randrange(1, 4) if ts == 3 else rng.randrange(1, 12)
+                    out.append(["write", base + 8, 32, count])
                     chcr = (rng.randrange(0, 3) << 14) | (rng.randrange(0, 3) << 12) | (ts << 10)
                     chcr |= rng.choice((0x0200, 0x0200, 0)) | rng.choice((0x10, 0)) | rng.choice((4, 0)) | 1
                     out.append(["write", base + 12, 32, chcr])
@@ -404,9 +410,11 @@ def fuzz_scenario(forms, seed: int) -> dict:
             out.append(["write", 0xFFFFFF08, 32, rng.randrange(0, 4)])
             out.append(["write", 0xFFFFFF00, 32, rng.choice((0, 1, 0xFFFFFFFF, rng.getrandbits(32)))])
             out.append(["write", 0xFFFFFF04, 32, rng.getrandbits(32)])
-        if rng.random() < 0.4:  # SCI
-            out.append(["write", 0xFFFFFE02, 8, rng.getrandbits(8)])
+        if rng.random() < 0.6:  # SCI: TE (and RE), a byte to TDR, TDRE cleared: it goes out
+            out.append(["write", 0xFFFFFE02, 8, rng.getrandbits(8) | 0x30])
             out.append(["write", 0xFFFFFE03, 8, rng.getrandbits(8)])
+            out.append(["read", 0xFFFFFE04, 8])
+            out.append(["write", 0xFFFFFE04, 8, rng.choice((0x00, 0x7F, rng.getrandbits(8)))])
         return out
 
     ops += bsc() + modules()
