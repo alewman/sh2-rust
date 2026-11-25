@@ -99,15 +99,20 @@ An earlier wasm run at load ~84 gave 25.7 M / 25.9 M (off / on): the browser's f
 (its docs/validation.md). The loop is tight and runs from the cache; real 32X code (more
 misses, SDRAM bursts, the slave's contention) will sit nearer the 32X-bus rows.
 
-**Against the 32X:** about 1.5 M SH-2 instructions a frame for the pair at 60 fps is
-90 M a second. One core of this interpreter gives 23-45 M natively (a quarter to a half)
-and about 20-26 M as wasm (a quarter), before the 68000, the VDPs and the board. The
-pair is one domain (charter, "Domains and channels"), so threads help only around it.
-The family's `-fast` forks have won x1.4-x1.9 over their transcriptions; that would bring
-native near 60-80 M and the browser near 40-50 M. So the browser, and probably native
-with the rest of the board, needs more than a threaded interpreter: block caching or
-recompilation in a turbo tier (proposals/2026-11-jit.md), or both SH-2s at instruction
-level. Measured here: the interpreter only; the rest is an estimate.
+**Against the 32X** (corrected 2026-11-25: the brief's "1.5 M instructions a frame, 90 M a
+second" was wrong). Each SH-2 runs at 23.01 MHz and issues at most one instruction a
+state, so the pair's ceiling is 46 M instructions a second; the bench's own states per
+instruction give the real need: 1.333 states (cache on) is 17.3 M per SH-2, **about 35 M
+a second for the pair**; 4.2 states (cache off on the 32X's SDRAM) is about 11 M for the
+pair. Real games sit between, and lower when either CPU waits or sleeps. One core of this
+interpreter gives 27-45 M natively and 20-27 M as wasm (rerun at load ~50: 42.3 / 44.6 /
+37.8 / 27.1 M native, 27.3 / 20.8 M wasm). So natively one core already covers the pair
+before the 68000, the VDPs and the board (which can run on other threads, charter
+"Domains and channels"); in the browser it is at the edge of the cache-on need, before
+the rest of the board. The family's `-fast` forks have won x1.4-x1.9 over their
+transcriptions; a cached interpreter in a turbo tier (proposals/2026-11-jit.md) is the
+next lever for the browser, recompilation only if those do not pay. Measured here: the
+interpreter only; the rest is an estimate.
 
 ## Not transcribed
 
