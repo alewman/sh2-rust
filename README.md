@@ -8,7 +8,7 @@
 A Rust **Hitachi SH7604 (SH-2)** core, the CPU of the 32X and the Saturn with its
 on-chip cache, BSC (ordinary and synchronous DRAM, refresh, the write buffer), INTC,
 DMAC, DIVU, FRT, WDT, SCI, UBC and power-down, transcribed module for module from
-[sh2-python](../sh2-python) at `8824075` and proven equivalent to it: every bus cycle
+[sh2-python](https://github.com/alewman/sh2-python) at `8824075` and proven equivalent to it: every bus cycle
 (address, value, direction, width, kind, the state it starts on), every step's states,
 registers and state, and every pipeline-scheduler event identical. Tier `x-rust` of the
 charter: "matches the Python" is what this repository proves. How well the Python
@@ -78,7 +78,7 @@ in [docs/status.md](docs/status.md)):
 ## Speed (one core, this transcription, not optimised)
 
 The reference's harness_speed loop at load ~80 on 32 cores (docs/status.md has the
-table): **30-47 M SH-2 instructions/s natively** (23-46 M on the 32X's SDRAM bus), **20-26 M
+table): **30-47 M SH-2 instructions/s natively** (23-46 M on the 32X's SDRAM bus), **20-27 M
 as wasm32 under Node**. The 32X's pair needs at most 46 M/s (two CPUs at 23 MHz, one
 instruction a state at best) and about 11-35 M/s by the bench's states per instruction
 (docs/status.md): natively one core covers it, in the browser it is at the edge before

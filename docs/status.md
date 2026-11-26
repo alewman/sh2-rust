@@ -142,7 +142,7 @@ and 21.0 M. Run to run on this shared machine the same build moves by up to a th
 (the cache-on loop 30-45 M), so read the rows as ranges.
 
 An earlier wasm run at load ~84 gave 25.7 M / 25.9 M (off / on): the browser's figure is
-20-26 M. The reference on the same loop: PyPy about 0.1 M, CPython about 0.2 M
+20-27 M (the rerun at load ~50 below: 27.3 M). The reference on the same loop: PyPy about 0.1 M, CPython about 0.2 M
 (its docs/validation.md). The loop is tight and runs from the cache; real 32X code (more
 misses, SDRAM bursts, the slave's contention) will sit nearer the 32X-bus rows.
 
@@ -169,10 +169,11 @@ has its own trace format (scripts/reference_trace.py).
 ## Where to pick up
 
 - The reference's `debug.py`/`console.py`/`trace.py` are not transcribed (tools).
-- Upstream requests R1 (fresh-console save states lose the cache) and R2 (an unaligned
-  DMA from the data array raises) in docs/requests.md: when sh2-python fixes them, repin
-  (`SH2_PYTHON_PIN`), move the reference cache aside (its directory is keyed by the pin,
-  so nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
+- Upstream requests R1 and R2 (docs/requests.md) are fixed in sh2-python `8824075` and
+  carried down (the repin above). The next repin goes the same way: change
+  `SH2_PYTHON_PIN`, move the reference cache aside (its directory is keyed by the pin, so
+  nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
+- The pin `8824075` is sh2-python's local main, not yet on GitHub: push sh2-python first.
 - Not run: the cache-on replays of Knuckles' Chaotix and Virtua Racing Deluxe (the
   reference did not run them either); a quiet-machine speed measurement; the A/B layout
   method (that is `-fast`'s, with its scripts/ab.sh).

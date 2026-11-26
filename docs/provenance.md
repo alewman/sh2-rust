@@ -26,6 +26,6 @@ ours). MAME 0.285's traces of four 32X cartridges are read at run time from the
 reference's machine-local `tests/mame_traces` (`SH2_MAME_TRACES`): emulator output
 made from the user's own cartridges, never committed.
 
-Checked against /data/emu/emulator-lineage/docs/sources.md (2026-11-25): no source
+Checked against emulator-lineage's docs/sources.md (2026-11-25): no source
 used here is in it as restricted; nothing new to add (the only source is sh2-python).
 Every code file carries `SPDX-License-Identifier: MIT` in its first lines.
