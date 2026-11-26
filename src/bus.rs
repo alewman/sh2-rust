@@ -83,7 +83,9 @@ pub struct Pins {
 }
 
 /// What a callback sees of the chip and may change: the reference's `chip.clock`,
-/// `chip.wait`, `chip.bsc.cycle_states` and the pins in.
+/// `chip.wait`, `chip.bsc.cycle_states`, `chip.bsc.waits`, `chip.bsc.wait_pin` and the
+/// pins in. (`waits` and `wait_pin` were added for the 32X board, sega32x-rust, whose
+/// reference reads them inside its callbacks to decide the WAIT it drives; read only.)
 #[derive(Clone, Copy, Debug)]
 pub struct BusContext {
     /// The state on which this bus cycle starts (φ since construction).
@@ -92,6 +94,10 @@ pub struct BusContext {
     pub wait: i64,
     /// The BSC's states for each area: for this call's area, the states of this call.
     pub cycle_states: [i64; 4],
+    /// The BSC's programmed waits for each area (ordinary space) and whether it samples
+    /// WAIT there: read only, a copy of `chip.bsc.waits` and `chip.bsc.wait_pin`.
+    pub waits: [i64; 4],
+    pub wait_pin: [bool; 4],
     /// The pins in; the board may change them inside any callback.
     pub pins: Pins,
 }
