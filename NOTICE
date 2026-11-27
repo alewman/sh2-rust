@@ -1,7 +1,7 @@
 sh2-rust
 Copyright (c) 2026 alewman. Licensed under the MIT licence (LICENSE).
 
-A transcription of sh2-python (MIT, the same author) at 8824075 (first
+A transcription of sh2-python (MIT, the same author) at 9817fc8 (first
 transcribed at 0d61a66): its code, comments and evidence tags carried into
 Rust. Nothing here is copied or
 transcribed from GPL, LGPL, non-commercial or unlicensed sources, and no

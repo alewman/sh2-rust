@@ -1,7 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
-**Repinned 2026-11-25 to sh2-python `8824075c090795bfb43813a6def540e12095cb3e`** (its local
+**Repinned 2026-11-27 to sh2-python `9817fc8bdcc31948ceb01d88f8280ee78d6f7ffe`** (its main,
+in its origin/main; no bus cycle changed, see "The repin to 9817fc8" below the table). Before that:
+**repinned 2026-11-25 to sh2-python `8824075c090795bfb43813a6def540e12095cb3e`** (its local
 main, not pushed: requests R1 and R2 fixed upstream, docs/requests.md), transcribed in
 `state.rs`, `cpu.rs`, `cache.rs`, `bsc.rs`, `frt.rs`, `wdt.rs`, `sci.rs`, `dmac.rs` and
 `core.rs`; see "The repin to 8824075" below the table for its run. The table's rows are
@@ -29,6 +31,38 @@ scenario and driver; a cold run makes them in about 30 minutes at that load (PyP
 | 4 | `scripts/rung4.sh` | tests/test_rung4.py's write-buffer and CCR-purge programs, 32xspd's loop, the 160 runnable DN P2 loops (both samples), DN's purge values | 168 scenarios identical (1.84 M steps) |
 | 5 | `SEED=1 scripts/rung5.sh`, `SEED=2 ...` | seeded fuzz, 40 scenarios a seed, 3,000 steps each, and (with seed 1) the 43 edge scenarios: address-error and odd-space paths, held-off interrupts, external vectors, NMI, SLEEP, DIVU overflow, every register-only ALU/shift/multiply form over boundary operands, MAC saturation, the LRU after a purge, an on-chip register sweep | 80 fuzz + 43 edge scenarios identical (241,739 steps, 658,627 bus cycles: 11,128 fills, 11,066 refreshes, 1,581 DMA, 470 vector fetches, 142 SCI bytes, 20 FTOA/FTOB changes, 1,178 WDTOVF) |
 | 6 | `python3 scripts/seeded_faults.py` | 93 one-line faults across every file of src/ | 89 of 89 counted caught; 4 equivalent mutants noted (below) |
+
+## The repin to 9817fc8 (TAS as one bus method, the light capture, FTOA's tag)
+
+sh2-python `8824075..9817fc8` (branches light-capture, handler-subset, tools-mednafen):
+
+- `_core.py`/`_logic.py`: TAS.B's read and write moved, unchanged, into one bus method
+  `_tas8` (HM 7.10: the bus is not released between them). Same order of MAs, observe
+  calls, cache write-hit and bus cycles. Transcribed: `tas8` in `core.rs`, `op_tas_b` in
+  `logic.rs` calls it; rung 6's two TAS faults (`TAS.B sets bit 6`, `TAS.B reads through
+  the cache's MA without its own`) now anchor in `core.rs`, the second's text `let value`.
+- `cpu.py`/`state.py`: `capture_state(internal=False)`, a per-step capture without
+  `ChipState.internal`, for the reference's debugger and trace. Transcribed as
+  `capture_state_with(false)` (`capture_state()` is `capture_state_with(true)`, unchanged
+  for boards and save states), with the reference's new test as
+  `the_per_step_capture_is_the_save_state_without_internal` (tests/rung0.rs). The
+  lockstep still compares the full capture (scripts/reference_trace.py).
+- `frt.py`: a comment only, FTOA's reset level tagged DOC for the chip and HYPOTHESIS for
+  the 32X (decision B6); carried into `frt.rs`.
+- `debug.py`, `trace.py` (schema 4), `scripts/build_referees.py` (Mednafen built by
+  emu-tools-gpl2), `scripts/pinned_files.json`, docs and tests: tools, not transcribed.
+
+`FAULTS=1 scripts/ladder.sh` at the new pin, 2026-11-27, load 12-46, the reference cache
+cold (`external/reference-cache/9817fc8bdcc3/`): fmt and clippy clean; `cargo test`
+passed (7 in rung0.rs); rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and
+identical; rung 2 the four full replays at the reference's counts exactly (BC Racers
+30,164,032 with 58 `mame-interrupt-after-ldc`, Doom 34,555,701, Knuckles' Chaotix
+32,543,515 with 1,387 `dma-writes`, Virtua Racing Deluxe 31,791,810) and 4 of 4
+two-million-instruction lockstep prefixes identical; rung 3 268 of 268; rung 4 168 of
+168; rung 5 114 of 114 (seed 1) and 50 of 50 (seed 2); rung 6 the unbroken copy passes,
+**107 of 107 counted faults caught** (111 faults, 4 equivalent noted: first catches
+cargo test 9, rung 0 8, rung 1 20, rung 3 16, rung 4 5, rung 5 49); speed reported
+(cache off 41.0 M instructions/s best, load ~46).
 
 ## The repin to 8824075 (R1, R2)
 
@@ -173,7 +207,7 @@ has its own trace format (scripts/reference_trace.py).
   carried down (the repin above). The next repin goes the same way: change
   `SH2_PYTHON_PIN`, move the reference cache aside (its directory is keyed by the pin, so
   nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
-- The pin `8824075` is sh2-python's local main, not yet on GitHub: push sh2-python first.
+- The pin `9817fc8` is sh2-python's main and in its origin/main.
 - Not run: the cache-on replays of Knuckles' Chaotix and Virtua Racing Deluxe (the
   reference did not run them either); a quiet-machine speed measurement; the A/B layout
   method (that is `-fast`'s, with its scripts/ab.sh).

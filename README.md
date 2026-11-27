@@ -8,7 +8,7 @@
 A Rust **Hitachi SH7604 (SH-2)** core, the CPU of the 32X and the Saturn with its
 on-chip cache, BSC (ordinary and synchronous DRAM, refresh, the write buffer), INTC,
 DMAC, DIVU, FRT, WDT, SCI, UBC and power-down, transcribed module for module from
-[sh2-python](https://github.com/alewman/sh2-python) at `8824075` and proven equivalent to it: every bus cycle
+[sh2-python](https://github.com/alewman/sh2-python) at `9817fc8` and proven equivalent to it: every bus cycle
 (address, value, direction, width, kind, the state it starts on), every step's states,
 registers and state, and every pipeline-scheduler event identical. Tier `x-rust` of the
 charter: "matches the Python" is what this repository proves. How well the Python
@@ -62,7 +62,7 @@ behaviour, and are not transcribed (the lockstep has its own trace format).
 
 ## Certification
 
-Against sh2-python `8824075` (rung 6 last run in full at `0d61a66`), the gate `scripts/ladder.sh` (numbers, commands and commits
+Against sh2-python `9817fc8` (every rung, rung 6 included, run in full there on 2026-11-27), the gate `scripts/ladder.sh` (numbers, commands and commits
 in [docs/status.md](docs/status.md)):
 
 | Rung | What | Result |
@@ -73,7 +73,7 @@ in [docs/status.md](docs/status.md)):
 | 3 | every PM section 7 figure of the reference's tests (as drawn and real) and its other pipeline programs | 268 scenarios identical (5 of them restore half way into a fresh chip) |
 | 4 | the write buffer, the CCR purge, 32xspd's loop, 160 DN loops and the purge values | 168 scenarios identical |
 | 5 | seeded fuzz (every form, every module, SDRAM and refresh, DMA, interrupts, resets, save states) and 43 edge scenarios | 80 fuzz + 20 fresh-chip fuzz + 64 edge scenarios identical (DMA address errors among them) |
-| 6 | 93 seeded one-line faults (at `0d61a66`), and the repin's 19 new or changed (at `8824075`) | 89 of 89 counted caught (4 equivalent); 19 of 19 |
+| 6 | 111 seeded one-line faults across every file of src/ | 107 of 107 counted caught (4 equivalent) |
 
 ## Speed (one core, this transcription, not optimised)
 

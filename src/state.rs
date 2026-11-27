@@ -26,6 +26,8 @@ use crate::module::ModuleState;
 /// NMI edge detector. With it a state loaded into a fresh chip on the same memory
 /// continues exactly as the chip it was captured from (tests/test_state.py). A module
 /// missing from it (a state built by hand) keeps what the chip holds.
+/// [`Sh7604::capture_state_with`]`(false)`, the reference's per-step capture (its debugger's
+/// and trace's), leaves it empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChipState {
     pub r: [u32; 16],

@@ -404,6 +404,41 @@ impl<B: Bus> Sh7604<B> {
         self.write(address, 32, value);
     }
 
+    /// TAS.B's read and write of the byte at `address`; returns the byte read.
+    ///
+    /// One bus method because the bus is not released between the two cycles (HM 7.10:
+    /// "the bus cannot be released between the read and write cycles of a TAS
+    /// instruction"). The handler (`logic.rs`) sets T from the value returned.
+    pub(crate) fn tas8(&mut self, address: u32) -> u32 {
+        let space = address >> 29;
+        if space == 0 || space == 1 {
+            // HM 8.4.4: the read is cache-through whatever the area; the write goes
+            // through and updates a hit line. Each is one of its MAs (PM figure 7.76).
+            if self.p_ma_left != 0 {
+                self.ma_next();
+            }
+            if self.observe {
+                self.bus.observe(address, 8, THROUGH);
+            }
+            let value = self.bus_read(address, 8, THROUGH);
+            if self.p_ma_left != 0 {
+                self.ma_next();
+            }
+            if self.observe {
+                self.bus.observe(address, 8, WRITE);
+            }
+            if space == 0 && self.cache.enabled {
+                self.cache.write_hit(address, 8, value | 0x80);
+            }
+            self.bus_write(address, 8, value | 0x80, THROUGH);
+            return value;
+        }
+        // HM table 4.6: TAS.B on the purge, address-array, data-array or I/O spaces is
+        // an address error; nothing is accessed and T is cleared (a nonzero result).
+        self.address_error = true;
+        1
+    }
+
     /// A CPU data read (the reference's ``chip._read``, which its tests and boards call).
     pub fn read(&mut self, address: u32, width: u32) -> u32 {
         if self.p_ma_left != 0 {

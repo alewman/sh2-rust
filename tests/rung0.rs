@@ -92,6 +92,20 @@ fn a_state_loaded_into_a_fresh_chip_continues_exactly() {
 }
 
 #[test]
+fn the_per_step_capture_is_the_save_state_without_internal() {
+    // The reference's tests/test_state.py (sh2-python 9817fc8): capture_state(internal=False).
+    let mut h = bench::setup_32x(true);
+    bench::run(&mut h, 1_000);
+    let full = h.chip.capture_state();
+    let light = h.chip.capture_state_with(false);
+    let has = |name: &str| full.internal.iter().any(|(n, v)| *n == name && !v.is_empty());
+    assert!(light.internal.is_empty() && has("cache") && has("bsc"));
+    let mut without = full.clone();
+    without.internal.clear();
+    assert_eq!(light, without);
+}
+
+#[test]
 fn the_harness_stops_on_a_branch_to_itself() {
     let mut image = vec![0u8; 0x200];
     image[..8].copy_from_slice(&[0, 0, 1, 0, 0x06, 0, 0x80, 0]);

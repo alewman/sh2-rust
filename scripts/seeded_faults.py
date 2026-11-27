@@ -84,8 +84,8 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("MAC.W reads @Rm first", "multiply.rs", "        let tn = s16(self.read16(self.r[n]));\n        self.r[n] = self.r[n].wrapping_add(2);\n        let tm = s16(self.read16(self.r[m]));\n        self.r[m] = self.r[m].wrapping_add(2);", "        let tm = s16(self.read16(self.r[m]));\n        self.r[m] = self.r[m].wrapping_add(2);\n        let tn = s16(self.read16(self.r[n]));\n        self.r[n] = self.r[n].wrapping_add(2);"),
     ("SR keeps a reserved bit", "system.rs", "pub const SR_MASK: u32 = 0x3F3;", "pub const SR_MASK: u32 = 0x3F7;"),
     ("RTE pops SR before PC", "system.rs", "        let target = self.read32(self.r[15]);\n        self.r[15] = self.r[15].wrapping_add(4);\n        let sr = self.read32(self.r[15]);", "        let sr = self.read32(self.r[15]);\n        self.r[15] = self.r[15].wrapping_add(4);\n        let target = self.read32(self.r[15]);"),
-    ("TAS.B sets bit 6", "logic.rs", "self.bus_write(address, 8, value | 0x80, THROUGH);", "self.bus_write(address, 8, value | 0x40, THROUGH);"),
-    ("TAS.B reads through the cache's MA without its own", "logic.rs", "            value = self.bus_read(address, 8, THROUGH);\n            if self.p_ma_left != 0 {\n                self.ma_next();\n            }", "            value = self.bus_read(address, 8, THROUGH);"),
+    ("TAS.B sets bit 6", "core.rs", "self.bus_write(address, 8, value | 0x80, THROUGH);", "self.bus_write(address, 8, value | 0x40, THROUGH);"),
+    ("TAS.B reads through the cache's MA without its own", "core.rs", "            let value = self.bus_read(address, 8, THROUGH);\n            if self.p_ma_left != 0 {\n                self.ma_next();\n            }", "            let value = self.bus_read(address, 8, THROUGH);"),
     # -- the cache --
     ("way 1's LRU update sets the wrong bit", "cache.rs", "pub const LRU_SET: [u32; 4] = [0x00, 0x20, 0x14, 0x0B];", "pub const LRU_SET: [u32; 4] = [0x00, 0x10, 0x14, 0x0B];"),
     ("two-way mode replaces way 1", "cache.rs", "return if lru & 1 != 0 { 2 } else { 3 };", "return if lru & 1 != 0 { 1 } else { 3 };"),

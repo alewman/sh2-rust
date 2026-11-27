@@ -696,19 +696,33 @@ impl<B: Bus> Sh7604<B> {
         }
     }
 
-    /// A snapshot of the chip at a step boundary (no bus reads).
+    /// A snapshot of the chip at a step boundary (no bus reads): the save state.
     pub fn capture_state(&mut self) -> ChipState {
+        self.capture_state_with(true)
+    }
+
+    /// A snapshot of the chip at a step boundary (no bus reads).
+    ///
+    /// The reference's ``capture_state(internal=...)``. `internal = false` leaves out
+    /// [`ChipState::internal`] (the cache's 4,672 integers, the SDRAM banks...): the
+    /// per-step capture of the reference's debugger and trace, which is enough to compare
+    /// two cores step by step but not to load into a fresh chip. Save states keep
+    /// [`capture_state`](Self::capture_state).
+    pub fn capture_state_with(&mut self, held: bool) -> ChipState {
         let pipeline = self.pipeline_state();
         let mut modules = Vec::new();
         for id in MODULES {
             let values = self.module_state(id);
             modules.push((id.name(), values));
         }
-        let mut internal = vec![("chip", vec![self.nmi_seen as i64])];
-        for id in MODULES {
-            let values = self.module_internal(id);
-            if !values.is_empty() {
-                internal.push((id.name(), values));
+        let mut internal = Vec::new();
+        if held {
+            internal.push(("chip", vec![self.nmi_seen as i64]));
+            for id in MODULES {
+                let values = self.module_internal(id);
+                if !values.is_empty() {
+                    internal.push((id.name(), values));
+                }
             }
         }
         ChipState {
