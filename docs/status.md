@@ -32,6 +32,23 @@ scenario and driver; a cold run makes them in about 30 minutes at that load (PyP
 | 5 | `SEED=1 scripts/rung5.sh`, `SEED=2 ...` | seeded fuzz, 40 scenarios a seed, 3,000 steps each, and (with seed 1) the 43 edge scenarios: address-error and odd-space paths, held-off interrupts, external vectors, NMI, SLEEP, DIVU overflow, every register-only ALU/shift/multiply form over boundary operands, MAC saturation, the LRU after a purge, an on-chip register sweep | 80 fuzz + 43 edge scenarios identical (241,739 steps, 658,627 bus cycles: 11,128 fills, 11,066 refreshes, 1,581 DMA, 470 vector fetches, 142 SCI bytes, 20 FTOA/FTOB changes, 1,178 WDTOVF) |
 | 6 | `python3 scripts/seeded_faults.py` | 93 one-line faults across every file of src/ | 89 of 89 counted caught; 4 equivalent mutants noted (below) |
 
+## Branch `board-context-v2` (2026-11-27): BusContext's BSC waits, on 9817fc8
+
+`board-context` (c5634ef, on `fcb9dae` = sh2-python 8824075) carried onto main `a7deabe` by
+cherry-pick (clean): `BusContext` gains `waits` and `wait_pin`, read-only copies of
+`chip.bsc.waits` and `chip.bsc.wait_pin`, which sega32x-python's callbacks read from the
+chip directly (`sh2side.py`, the WAIT it drives when its own waits exceed the BSC's).
+Plumbing: sh2-python already has both lists (`bsc.py`); Python's callbacks reach the
+chip, Rust's see only the context, so nothing is added upstream. No bus cycle changes.
+
+`scripts/ladder.sh` on it, 2026-11-27, load 45-62, the reference cache warm (a copy of
+`external/reference-cache/9817fc8bdcc3/` and the scenarios): fmt and clippy clean; `cargo
+test` passed; rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and identical; rung 2
+the four full replays at the reference's counts and 4 of 4 prefixes identical; rung 3 268 of
+268; rung 4 168 of 168; rung 5 114 of 114 (seed 1) and 50 of 50 (seed 2). Rung 6 not run:
+the new fields are read by no rung here (the reference has no context to compare them
+with); a fault in them is sega32x-rust's to catch.
+
 ## The repin to 9817fc8 (TAS as one bus method, the light capture, FTOA's tag)
 
 sh2-python `8824075..9817fc8` (branches light-capture, handler-subset, tools-mednafen):
