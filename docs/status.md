@@ -49,6 +49,14 @@ the four full replays at the reference's counts and 4 of 4 prefixes identical; r
 the new fields are read by no rung here (the reference has no context to compare them
 with); a fault in them is sega32x-rust's to catch.
 
+**Rung 6 on `board-context-v2`** (2026-11-29, at `cdbfb50`, main; owed since the branch's
+ladder): `taskset -c 8-15 nice python3 scripts/seeded_faults.py --jobs 4`, load 15-25: the
+unbroken copy passes every rung; **107 of 107 counted faults caught** (111 seeded, the same
+4 equivalent); first catches cargo test 9, rung 0 8, rung 1 20, rung 3 16, rung 4 5, rung 5
+49 (log `external/rung6-cdbfb50.txt`); every anchor applied once. The new `waits`/`wait_pin`
+copies have no fault here (no rung reads them); sega32x-rust's rung 5 now catches a WAIT
+lost (its `85244a1`).
+
 ## The repin to 9817fc8 (TAS as one bus method, the light capture, FTOA's tag)
 
 sh2-python `8824075..9817fc8` (branches light-capture, handler-subset, tools-mednafen):
