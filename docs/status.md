@@ -1,6 +1,58 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## Branch `instruction-level` (2026-11-30): the instruction timing level, on sh2-python 17e33cd
+
+sh2-python `17e33cd` adds a second timing level a board may choose (`timing="instruction"`,
+its `instruction.py`: each instruction its PM table 7.2 states, +2 a taken BT/BF, +1 a taken
+BT/S or BF/S, plus each access's and a new fetch's states beyond one, or its accesses back to
+back if longer; no stage scheduler) and `sdram_refresh=False` (the BSC makes no refresh
+request; RTCNT and CMI still count), for sega32x-python's coarse profile. Transcribed:
+
+- `src/instruction.rs`: `instruction.py` line by line (`step_instruction`,
+  `fetch_instruction`, `ma_next_instruction`, `retire_instruction`, `exception_instruction`,
+  `instruction_reset`) and the `Timing` enum (the reference's `TIMING_LEVELS`).
+- The level is a **field and a branch**, not method swapping: `Options.timing` (default
+  `Timing::Pipeline`) is kept on the chip, and `step` (core.rs), `exception` (core.rs) and
+  `ma_next` (pipeline.rs) branch to the instruction level's first, where the reference binds
+  its three methods over the pipeline's on the instance. With the default the pipeline
+  level's code runs as before (its rungs, below, unchanged).
+- `Tables.states` (`_STATES`: PM table 7.2's states by each opcode's plan); the chip's
+  `exception_states`, `i_open`, `i_extra`.
+- `bsc.rs`: `refresh` (the chip's `sdram_refresh`), and `schedule_value` gives NEVER when it
+  is false, in the reference's order of tests.
+- `Options.sdram_refresh` (default true); `sh2-trace` and `reference_trace.py` take
+  `"timing"` and `"sdram_refresh"` from a scenario's options.
+
+**Rung 3i** (`scripts/rung3i.sh`, now in the ladder): `make_scenarios.py --timing
+instruction [--no-refresh]` writes the families of rungs 3, 4 and 5 (pipeline figures and
+programs, the speed loop and its fresh-chip restores, the write-buffer and purge programs,
+32xspd, DN's loops, the edges, seed 1's fuzz and fresh families) with `timing:
+"instruction"` (named `i-*`), and seed 2's fuzz and fresh families also with
+`sdram_refresh: false` (`i-nr-*`): **660 of 660 identical**. The instruction level is live on
+both sides (the 32X-bus speed loop: 25,224 states against the pipeline's 30,271 for the same
+22,628 steps). `tests/rung3i.rs` (3): the default is the pipeline, every opcode's table
+states, the speed loop's registers the same at both levels in fewer states.
+
+`scripts/ladder.sh` on `f53a14a`, 2026-11-30, load 9-10, the reference cache cold
+(`external/reference-cache/17e33cde24cf/`; log `external/logs/ladder-instruction-level.log`):
+fmt and clippy clean; `cargo test` passed; rung 0 66,078 lines identical; rung 1 16,600 of
+16,600 and identical; rung 2 the four full replays at the reference's counts and 4 of 4
+two-million-instruction prefixes identical; rung 3 268 of 268; rung 4 168 of 168; rung 5 114 of
+114 (seed 1) and 50 of 50 (seed 2); **rung 3i 660 of 660**. Speed (reported): 55.7/58.0 M
+instructions/s native, cache off/on; 45.4/45.7 M wasm (Node 22).
+
+Rung 6: 14 new faults (`seeded_faults.py` 112-125: the taken-branch extras, a fetch's and an
+access's extra states, the back-to-back end, the open access at retire, the fetched longword
+after an exception and a moved PC, LDC's interrupt block, SLEEP's idle, the DMAC's run, the
+illegal sequence's states, the refresh flag in the BSC and in the constructor), run with
+`--only` on `f53a14a` (log `external/logs/faults-3i.log`): **14 of 14 caught** (rung 3i 12,
+`cargo test` 2: "a new fetch pays all its states" by `tests/rung3i.rs`, and "the last access
+is left open at retire", whose run outlived the script's hour in `cargo test` as the clock ran
+away, which the script counts as caught; the log's "15 of 15" counts fault 125 twice, as
+`--only 0` named it too). The other 111 are
+unchanged code and were caught at `9817fc8` (below); not re-run.
+
 **Repinned 2026-11-27 to sh2-python `9817fc8bdcc31948ceb01d88f8280ee78d6f7ffe`** (its main,
 in its origin/main; no bus cycle changed, see "The repin to 9817fc8" below the table). Before that:
 **repinned 2026-11-25 to sh2-python `8824075c090795bfb43813a6def540e12095cb3e`** (its local

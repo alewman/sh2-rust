@@ -8,7 +8,7 @@
 A Rust **Hitachi SH7604 (SH-2)** core, the CPU of the 32X and the Saturn with its
 on-chip cache, BSC (ordinary and synchronous DRAM, refresh, the write buffer), INTC,
 DMAC, DIVU, FRT, WDT, SCI, UBC and power-down, transcribed module for module from
-[sh2-python](https://github.com/alewman/sh2-python) at `9817fc8` and proven equivalent to it: every bus cycle
+[sh2-python](https://github.com/alewman/sh2-python) at `17e33cd` and proven equivalent to it: every bus cycle
 (address, value, direction, width, kind, the state it starts on), every step's states,
 registers and state, and every pipeline-scheduler event identical. Tier `x-rust` of the
 charter: "matches the Python" is what this repository proves. How well the Python
@@ -62,8 +62,15 @@ behaviour, and are not transcribed (the lockstep has its own trace format).
 
 ## Certification
 
-Against sh2-python `9817fc8` (every rung, rung 6 included, run in full there on 2026-11-27), the gate `scripts/ladder.sh` (numbers, commands and commits
-in [docs/status.md](docs/status.md)):
+Against sh2-python `17e33cd` (rungs 0-5 and 3i run in full there on 2026-11-30; rung 6 in
+full at `9817fc8` on 2026-11-27, and its 14 new faults at `17e33cd`), the gate
+`scripts/ladder.sh` (numbers, commands and commits in [docs/status.md](docs/status.md)).
+The chip has two timing levels, as the reference: the **pipeline** level (the default, PM
+section 7's stage scheduler) and the **instruction** level (`Options { timing:
+Timing::Instruction, .. }`: each instruction its PM table 7.2 states plus its accesses'
+extra states, no scheduler; `src/instruction.rs`), and `sdram_refresh: false` leaves the
+BSC's refresh cycles out. The instruction level is a coarser model by construction, chosen
+by a board (sega32x's coarse profile), not a hardware claim.
 
 | Rung | What | Result |
 | --- | --- | --- |
@@ -73,7 +80,8 @@ in [docs/status.md](docs/status.md)):
 | 3 | every PM section 7 figure of the reference's tests (as drawn and real) and its other pipeline programs | 268 scenarios identical (5 of them restore half way into a fresh chip) |
 | 4 | the write buffer, the CCR purge, 32xspd's loop, 160 DN loops and the purge values | 168 scenarios identical |
 | 5 | seeded fuzz (every form, every module, SDRAM and refresh, DMA, interrupts, resets, save states) and 43 edge scenarios | 80 fuzz + 20 fresh-chip fuzz + 64 edge scenarios identical (DMA address errors among them) |
-| 6 | 111 seeded one-line faults across every file of src/ | 107 of 107 counted caught (4 equivalent) |
+| 3i | the families of rungs 3, 4 and 5 at the instruction level; seed 2's fuzz and fresh-chip families also without refresh | 660 scenarios identical |
+| 6 | 125 seeded one-line faults across every file of src/ (14 in the instruction level and the refresh flag) | 107 of 107 counted caught at `9817fc8`; the 14 new ones 14 of 14 at `f53a14a` |
 
 ## Speed (one core, this transcription, not optimised)
 
