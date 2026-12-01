@@ -215,6 +215,8 @@ class Runner:
             mode=o.get("mode", "master"),
             area0_width=o.get("area0_width", 32),
             undefined=o.get("undefined", 0),
+            timing=o.get("timing", "pipeline"),
+            sdram_refresh=bool(o.get("sdram_refresh", True)),
             observe=board.observe if o.get("observe") else None,
             on_ftoa=board.on_ftoa,
             on_ftob=board.on_ftob,

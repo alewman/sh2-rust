@@ -35,9 +35,10 @@ use crate::dispatch::ILLEGAL;
 use crate::divu::Divu;
 use crate::dmac::Dmac;
 use crate::frt::Frt;
+use crate::instruction::Timing;
 use crate::intc::Intc;
 use crate::module::{split_read, split_write, ModuleId, ModuleState, MODULES};
-use crate::pipeline::{plan_index, plans, Event, Plan, PR_BIT, RING};
+use crate::pipeline::{plan_index, plans, Event, Plan, CLASSES, EXCEPTIONS, PR_BIT, RING};
 use crate::power::Power;
 use crate::sci::Sci;
 use crate::state::ChipState;
@@ -119,6 +120,9 @@ pub struct Tables {
     pub uses: Vec<u32>,
     pub slot_illegal: Vec<u8>,
     pub blocks: Vec<u8>,
+    /// The instruction level's states per opcode (instruction.rs): PM table 7.2's, by the
+    /// class each opcode's plan names (an undefined code's is the illegal sequence's).
+    pub states: Vec<i64>,
 }
 
 /// The tables, built on first use.
@@ -136,6 +140,7 @@ pub fn tables() -> &'static Tables {
             uses: Vec::with_capacity(0x10000),
             slot_illegal: vec![0; 0x10000],
             blocks: vec![0; 0x10000],
+            states: Vec::with_capacity(0x10000),
         };
         for (opcode, entry) in index.iter().enumerate() {
             match entry {
@@ -160,6 +165,11 @@ pub fn tables() -> &'static Tables {
                 }
             }
         }
+        // ``_STATES``: each opcode's plan's class, in CLASSES or EXCEPTIONS.
+        for plan in &t.plan {
+            let class = CLASSES.iter().chain(EXCEPTIONS.iter()).find(|c| c.name == plan.name).unwrap();
+            t.states.push(class.states);
+        }
         t
     })
 }
@@ -183,11 +193,27 @@ pub struct Options {
     pub undefined: u32,
     /// Call ``Bus::observe`` on every CPU access (the reference's ``observe=fn``).
     pub observe: bool,
+    /// ``Timing::Pipeline`` (the default: PM section 7's stage scheduler, pipeline.rs) or
+    /// ``Timing::Instruction`` (each instruction its PM table 7.2 states plus its accesses'
+    /// extra states, no scheduler: instruction.rs). Chosen per board, at construction; the
+    /// bus cycles are the same kinds in the same order at either level, their times differ.
+    pub timing: Timing,
+    /// Whether the BSC makes its auto-refresh cycles (HM 7.5.7). Default true. False is a
+    /// board's coarser profile: RTCNT and CMI still count, no refresh cycle is made and no
+    /// bank is closed by one (bsc.rs).
+    pub sdram_refresh: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { mode: Mode::Master, area0_width: 32, undefined: 0, observe: false }
+        Options {
+            mode: Mode::Master,
+            area0_width: 32,
+            undefined: 0,
+            observe: false,
+            timing: Timing::Pipeline,
+            sdram_refresh: true,
+        }
     }
 }
 
@@ -299,6 +325,14 @@ pub struct Sh7604<B: Bus> {
     pub(crate) bsc_due: i64,
     /// The reference's ``hasattr(chip, "_bsc_due")``: false while the constructor runs.
     pub(crate) bsc_due_exists: bool,
+
+    // The timing level (instruction.rs): the default runs the pipeline level's code
+    // untouched; ``Timing::Instruction`` makes ``step``, ``ma_next`` and ``exception``
+    // take the instruction level's.
+    pub timing: Timing,
+    pub(crate) exception_states: [i64; 3], // interrupt, address_error, illegal
+    pub(crate) i_open: i64,
+    pub(crate) i_extra: i64,
 }
 
 /// Which module answers each address of H'FFFFFE00-H'FFFFFFFF (HM appendix B).
@@ -368,7 +402,7 @@ impl<B: Bus> Sh7604<B> {
             replay_interrupts: false,
             injected: None,
             cache: Cache::new(),
-            bsc: Bsc::new(options.mode == Mode::Slave, options.area0_width, clock),
+            bsc: Bsc::new(options.mode == Mode::Slave, options.area0_width, options.sdram_refresh, clock),
             intc: Intc::new(),
             ubc: Ubc::new(),
             dmac: Dmac::new(),
@@ -418,9 +452,17 @@ impl<B: Bus> Sh7604<B> {
             refresh_end: 0,
             bsc_due: 0,
             bsc_due_exists: false,
+            timing: options.timing,
+            exception_states: [EXCEPTIONS[0].states, EXCEPTIONS[1].states, EXCEPTIONS[2].states],
+            i_open: -1,
+            i_extra: 0,
         };
         // The stage scheduler (pipeline.rs).
         chip.pipeline_reset();
+        // The timing level (instruction.rs): the default runs the pipeline level's code
+        // untouched; ``Timing::Instruction`` branches to its own three (core.rs ``step``
+        // and ``exception``, pipeline.rs ``ma_next``).
+        chip.instruction_reset();
         chip
     }
 

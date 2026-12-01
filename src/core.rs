@@ -54,6 +54,7 @@
 use crate::bus::{Bus, DATA, FETCH, FILL, FIRST, HIT, REFRESH, THROUGH, VECTOR, WRITE};
 use crate::cache::{CCR_ID, CCR_OD};
 use crate::cpu::{Sh7604, M32};
+use crate::instruction::Timing;
 use crate::module::ModuleId;
 
 pub const NEVER: i64 = 1 << 62;
@@ -86,6 +87,11 @@ impl<B: Bus> Sh7604<B> {
     /// The states are those the pipeline's cursor moved (pipeline.rs): over a run they
     /// add up to PM 7.3's count, the intervals between EX stages.
     pub fn step(&mut self) -> i64 {
+        if self.timing == Timing::Instruction {
+            // The instruction level (instruction.rs): the reference binds its step over
+            // this one on chips built with ``timing="instruction"``.
+            return self.step_instruction();
+        }
         let start = self.clock;
         if self.pc != self.p_pc {
             // The host moved the PC (a test, a replay's resync): the pipeline's fetches
@@ -182,7 +188,7 @@ impl<B: Bus> Sh7604<B> {
         self.clock - start
     }
 
-    fn service_events(&mut self) {
+    pub(crate) fn service_events(&mut self) {
         let clock = self.clock;
         self.frt_run_until(clock);
         self.wdt_run_until(clock);
@@ -207,7 +213,7 @@ impl<B: Bus> Sh7604<B> {
     // -- interrupts -----------------------------------------------------------------
 
     /// NMI is edge-triggered; ICR.NMIE picks the edge (HM 5.2.1, 5.3.3).
-    fn nmi_edge(&mut self) {
+    pub(crate) fn nmi_edge(&mut self) {
         let level = self.nmi;
         self.nmi_seen = level;
         if (level != 0) == self.intc.nmi_rising() {
@@ -215,7 +221,7 @@ impl<B: Bus> Sh7604<B> {
         }
     }
 
-    fn interrupt_due(&self) -> bool {
+    pub(crate) fn interrupt_due(&self) -> bool {
         if self.nmi_pending {
             return true;
         }
@@ -227,7 +233,7 @@ impl<B: Bus> Sh7604<B> {
     }
 
     /// Accept the highest request (HM 5.4): NMI, then IRL vs on-chip by level.
-    fn take_interrupt(&mut self) {
+    pub(crate) fn take_interrupt(&mut self) {
         self.sleeping = false;
         let pc = self.pc;
         if self.nmi_pending {
@@ -282,7 +288,11 @@ impl<B: Bus> Sh7604<B> {
     /// It takes the slots of PM figures 7.95-7.97 (``exception_plans[sequence]``): its
     /// two pushes and the vector read are its MAs, and the handler's fetch is in the
     /// slot of its last stage.
-    fn exception(&mut self, vector: u32, saved_pc: u32, level: i64, sequence: usize, external: i64) {
+    pub(crate) fn exception(&mut self, vector: u32, saved_pc: u32, level: i64, sequence: usize, external: i64) {
+        if self.timing == Timing::Instruction {
+            // The instruction level's (instruction.rs), as the reference binds it.
+            return self.exception_instruction(vector, saved_pc, level, sequence, external);
+        }
         let plan = self.exception_plans[sequence];
         self.advance(self.p_next_ex - 1);
         let pc = self.pc;

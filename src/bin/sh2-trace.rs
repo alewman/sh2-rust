@@ -14,7 +14,7 @@ use std::path::Path;
 use serde_json::Value;
 use sh2::bus::{Bus, BusContext, Pins};
 use sh2::state::ChipState;
-use sh2::{Mode, Options, Sh7604};
+use sh2::{Mode, Options, Sh7604, Timing};
 
 fn crc32(crc: u32, bytes: &[u8]) -> u32 {
     static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
@@ -545,6 +545,12 @@ fn main() {
             area0_width: o.get("area0_width").map(num).unwrap_or(32) as u32,
             undefined: o.get("undefined").map(num).unwrap_or(0) as u32,
             observe: o.get("observe").map(truthy).unwrap_or(false),
+            timing: match o.get("timing").and_then(|v| v.as_str()) {
+                None | Some("pipeline") => Timing::Pipeline,
+                Some("instruction") => Timing::Instruction,
+                Some(other) => panic!("timing must be \"pipeline\" or \"instruction\", not {other}"),
+            },
+            sdram_refresh: o.get("sdram_refresh").map(truthy).unwrap_or(true),
         };
         let slice = scenario.get("slice").map(num).unwrap_or(0) as u64;
         let out = Out { text: Vec::new(), slice, crc: 0, lines: 0, number: 0 };

@@ -488,6 +488,10 @@ impl<B: Bus> Sh7604<B> {
 
     /// Open the instruction's next MA: move the cursor to its slot (one data access).
     pub(crate) fn ma_next(&mut self) {
+        if self.timing == crate::instruction::Timing::Instruction {
+            // The instruction level's (instruction.rs), as the reference binds it.
+            return self.ma_next_instruction();
+        }
         if self.p_ma_open >= 0 {
             self.ma_close();
         }

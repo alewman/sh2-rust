@@ -10,7 +10,8 @@ a copy of the crate under the git-ignored external/faults/<worker>/ with fresh
 timestamps (methodology: a copy with old timestamps can let cargo reuse a stale build),
 built there, and judged by the rungs in order of cost: cargo test, rung 0 (tables),
 rung 1 (corpus, natively and in lockstep), rung 3 (pipeline), rung 4 (DN, 32xspd, the
-write buffer), rung 5 (fuzz), rung 2's prefix lockstep (MAME code). The first rung that
+write buffer), rung 5 (fuzz), rung 3i (the instruction level and the BSC without refresh),
+rung 2's prefix lockstep (MAME code). The first rung that
 fails catches it. The unbroken copy (fault 0) is judged first and must pass all of them.
 The reference's traces must be in the cache already (scripts/ladder.sh fills it).
 Exit status 1 if the unbroken copy fails or any fault goes uncaught.
@@ -154,6 +155,21 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("MOV.B @Rm+ steps Rm by 2", "transfer.rs", "self.r[m] = self.r[m].wrapping_add(1);", "self.r[m] = self.r[m].wrapping_add(2);"),
     ("JSR saves the slot's address", "branch.rs", "self.pr = self.pc.wrapping_add(2);", "self.pr = self.pc;"),
     ("the disassembler prints GBR byte displacements in four digits", "disasm.rs", "let shown = if scale == 1 { format!(\"${value:02X}\") } else { format!(\"${value:04X}\") };", "let shown = format!(\"${value:04X}\");"),
+    # -- the instruction level (instruction.rs) and the BSC without refresh: rung 3i --
+    ("a taken BT/BF costs 2 at the instruction level", "instruction.rs", "states += 2; // BT/BF taken", "states += 1; // BT/BF taken"),
+    ("a taken BT/S costs 1 at the instruction level", "instruction.rs", "states += 1; // BT/S, BF/S taken", "states += 0; // BT/S, BF/S taken"),
+    ("a new fetch pays all its states", "instruction.rs", "self.i_extra += took - 1;\n            }\n            self.fl1 = self.fl0;", "self.i_extra += took;\n            }\n            self.fl1 = self.fl0;"),
+    ("a closed access's states beyond one are dropped", "instruction.rs", "                self.i_extra += took - 1;\n            }\n        }\n        self.i_open = self.clock;", "            }\n        }\n        self.i_open = self.clock;"),
+    ("the instruction ends at its table time even if its accesses ran later", "instruction.rs", "        if end > self.clock {\n            self.clock = end;", "        if true {\n            self.clock = end;"),
+    ("the last access is left open at retire", "instruction.rs", "            self.i_open = -1;\n        }\n        let end", "        }\n        let end"),
+    ("an exception keeps the fetched longword", "instruction.rs", "self.retire_instruction(self.exception_states[sequence], t0);\n        self.fl0 = -1;", "self.retire_instruction(self.exception_states[sequence], t0);"),
+    ("a moved PC keeps the fetched longword", "instruction.rs", "            self.fl0 = -1;\n            self.fl1 = -1;\n        }\n        if start >= self.next_event {", "        }\n        if start >= self.next_event {"),
+    ("LDC does not block an interrupt at the instruction level", "instruction.rs", "            self.retire_instruction(states, t0);\n            self.no_interrupt = tables.blocks[op as usize] != 0;", "            self.retire_instruction(states, t0);\n            self.no_interrupt = false;"),
+    ("SLEEP idles 15 at the instruction level", "instruction.rs", "self.clock += (self.next_event - self.clock).max(1).min(16);", "self.clock += (self.next_event - self.clock).max(1).min(15);"),
+    ("the DMAC does not run at the instruction level", "instruction.rs", "            self.dmac_run(); // its cycles hold the bus", "            // its cycles hold the bus"),
+    ("an illegal-instruction sequence lasts the address error's states", "cpu.rs", "exception_states: [EXCEPTIONS[0].states, EXCEPTIONS[1].states, EXCEPTIONS[2].states],", "exception_states: [EXCEPTIONS[0].states, EXCEPTIONS[1].states, EXCEPTIONS[1].states],"),
+    ("the BSC ignores sdram_refresh", "bsc.rs", "} else if !self.refresh {", "} else if false && !self.refresh {"),
+    ("the chip never passes sdram_refresh to the BSC", "cpu.rs", "options.area0_width, options.sdram_refresh, clock)", "options.area0_width, true, clock)"),
 )  # fmt: skip
 
 # Faults whose change no program can observe (methodology: noted, not counted).
@@ -165,7 +181,7 @@ EQUIVALENT = {
     "reschedule) reset() recomputes after them (onchip_level = 0, _reschedule); not proven",
 }
 
-RUNGS = ("cargo test", "rung 0", "rung 1", "rung 3", "rung 4", "rung 5", "rung 2 prefix")
+RUNGS = ("cargo test", "rung 0", "rung 1", "rung 3", "rung 4", "rung 5", "rung 3i", "rung 2 prefix")
 
 
 def apply(worker: Path, fault: tuple | None) -> None:
@@ -226,6 +242,8 @@ def judge(worker: Path, label: str) -> str | None:
     for rung in ("rung 3", "rung 4", "rung 5"):
         if not run([str(scripts / f"rung{rung[-1]}.sh")], env):
             return rung
+    if not run([str(scripts / "rung3i.sh")], env):
+        return "rung 3i"
     if not run([str(scripts / "rung2.sh")], {**env, "BIN": str(release), "FULL": "0", "PREFIX": "300000"}):
         return "rung 2 prefix"
     return None

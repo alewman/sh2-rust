@@ -47,8 +47,17 @@ def words(ws: list[int]) -> str:
     return b"".join(struct.pack(">H", w & 0xFFFF) for w in ws).hex()
 
 
+#: Chip options added to every scenario written, and the prefix of its name: rung 3i's
+#: ``--timing instruction`` (and ``--no-refresh``) runs the same families at the reference's
+#: instruction level (its instruction.py) and without SDRAM refresh.
+EXTRA_OPTIONS: dict = {}
+PREFIX = ""
+
+
 def write(out: Path, name: str, scenario: dict) -> None:
-    (out / f"{name}.json").write_text(json.dumps(scenario, separators=(",", ":")) + "\n")
+    if EXTRA_OPTIONS:
+        scenario = {**scenario, "options": {**scenario.get("options", {}), **EXTRA_OPTIONS}}
+    (out / f"{PREFIX}{name}.json").write_text(json.dumps(scenario, separators=(",", ":")) + "\n")
 
 
 # -- the reference's pipeline tests ----------------------------------------------------------
@@ -818,7 +827,16 @@ def main() -> int:
     parser.add_argument("--fuzz", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh"), action="append")
+    parser.add_argument("--timing", choices=("pipeline", "instruction"), default="pipeline")
+    parser.add_argument("--no-refresh", action="store_true", help="sdram_refresh=False")
     args = parser.parse_args()
+    global PREFIX
+    if args.timing != "pipeline":
+        EXTRA_OPTIONS["timing"] = args.timing
+        PREFIX = "i-"
+    if args.no_refresh:
+        EXTRA_OPTIONS["sdram_refresh"] = False
+        PREFIX += "nr-"
     args.out.mkdir(parents=True, exist_ok=True)
     root = args.reference
     sys.path.insert(0, str(root / "src"))

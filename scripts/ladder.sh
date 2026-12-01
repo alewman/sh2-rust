@@ -3,7 +3,7 @@
 # The single gate (family charter: scripts/ladder.sh in the Rust tiers): every rung in
 # order, stopping at the first that fails. docs/status.md has each rung's command and count.
 #
-#   scripts/ladder.sh             rungs 0-5 and the speed report (the gate on every kept commit)
+#   scripts/ladder.sh             rungs 0-5, 3i and the speed report (the gate on every kept commit)
 #   FAULTS=1 scripts/ladder.sh    and rung 6, the seeded faults
 #   FULL=0 scripts/ladder.sh      rung 2 without the four full MAME replays (prefix lockstep only)
 #
@@ -29,6 +29,8 @@ for rung in 0 1 2 3 4; do
 done
 echo "== rung 5"
 for seed in 1 2; do SEED=$seed "$ROOT/scripts/rung5.sh" | tail -2; done
+echo "== rung 3i"
+"$ROOT/scripts/rung3i.sh" | tail -2
 if [ "${FAULTS:-0}" = 1 ]; then
     echo "== rung 6"
     python3 "$ROOT/scripts/seeded_faults.py" --jobs "${FAULT_JOBS:-4}" | tail -4

@@ -30,6 +30,7 @@ pub mod divu;
 pub mod dmac;
 pub mod frt;
 pub mod harness;
+pub mod instruction;
 pub mod intc;
 pub mod logic;
 pub mod module;
@@ -49,4 +50,5 @@ pub mod wasm;
 
 pub use bus::{Bus, BusContext, Pins, DATA, DMA, DMA1, FETCH, FILL, FIRST, HIT, REFRESH, THROUGH, VECTOR, WRITE};
 pub use cpu::{Mode, Options, Sh7604};
+pub use instruction::Timing;
 pub use state::ChipState;

@@ -78,7 +78,9 @@
 //! base address (value ignored); it holds the bus for its states and closes every bank.
 //! A request made while one waits replaces it (HM 7.2.7). In slave mode RFSH "is always
 //! handled as 0" (HM 7.2.4), so only the master refreshes. RTCNT and RTCSR are read
-//! live.
+//! live. A chip built with ``sdram_refresh: false`` (``refresh`` here) makes no refresh
+//! request at all, whatever MCR says: a board's coarser profile, not hardware (RTCNT, CMF
+//! and CMI still count as above).
 //!
 //! Not modelled (each changes timing only): DRAM, pseudo-SRAM and burst-ROM cycle
 //! shapes (HM 7.6-7.8) and their refresh (those areas stay ordinary cycles),
@@ -162,6 +164,8 @@ fn slot(address: u32) -> Option<usize> {
 #[derive(Clone, Debug)]
 pub struct Bsc {
     pub slave: bool,
+    /// Whether refresh requests are made at all (the chip's ``sdram_refresh``).
+    pub refresh: bool,
     pub area0_width: u32,
     pub regs: [u32; 7],
     /// Port width of each area in bits, recomputed when BCR2 is written.
@@ -198,11 +202,12 @@ pub struct Bsc {
 }
 
 impl Bsc {
-    /// ``BSC(chip, slave=..., area0_width=...)``: the constructor runs ``reset`` with the
+    /// ``BSC(chip, slave=..., area0_width=..., refresh=...)``: the constructor runs ``reset`` with the
     /// chip not yet able to schedule (``hasattr(chip, "_bsc_due")`` is false then).
-    pub fn new(slave: bool, area0_width: u32, clock: i64) -> Bsc {
+    pub fn new(slave: bool, area0_width: u32, refresh: bool, clock: i64) -> Bsc {
         let mut bsc = Bsc {
             slave,
+            refresh,
             area0_width,
             regs: [0; 7],
             widths: [area0_width, 32, 32, 32],
@@ -446,10 +451,13 @@ impl Bsc {
     }
 
     /// ``_schedule_refresh``'s value for ``refresh_at``.
+    #[allow(clippy::if_same_then_else)] // the reference's two branches, each its reason
     fn schedule_value(&self) -> i64 {
         let mcr = self.reg(MCR);
         if self.slave || mcr & 0x000C != 0x0008 || !(self.sdram[2] || self.sdram[3]) {
             NEVER // RFSH = 0 (always, in slave mode), or RMD = 1
+        } else if !self.refresh {
+            NEVER // the chip was built without refresh cycles
         } else {
             self.next_match()
         }
