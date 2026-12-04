@@ -85,6 +85,13 @@ Suggested: model the DMA address error (HM 9.3.x: DMAOR.AE set, the channels sto
 vector 10), or at least wrap the data-array offset as the CPU's aligned accesses never
 need to. Found by this crate's register sweep (edge family), which now keeps DE clear.
 
+## Upstream changes awaiting transcription
+
+- **S1, FRT input capture on FTI** (sh2-python `9d0629a`, 2026-12-04; its docs/requests.md,
+  S1): `set_fti(level, clock)`, the edge select, FRC to ICR with ICF, the ICR read delay of
+  HM figure 11.9, ICI, and the FRT's internal state layout 2 (the pin and the captures in
+  flight). Not transcribed yet here, nor in -fast and -turbo: carry it down by a repin.
+
 ## Notes (not requests)
 
 - A 16-byte DMA unit with a TCR that is not a multiple of 4 wraps past 0 and runs
