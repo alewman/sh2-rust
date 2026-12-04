@@ -276,7 +276,11 @@ has its own trace format (scripts/reference_trace.py).
   carried down (the repin above). The next repin goes the same way: change
   `SH2_PYTHON_PIN`, move the reference cache aside (its directory is keyed by the pin, so
   nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
-- The pin `9817fc8` is sh2-python's main and in its origin/main.
+- The pin is `17e33cd` (`scripts/env.sh` `SH2_PYTHON_PIN`, since 2026-11-30, branch
+  `instruction-level`, merged into main), in sh2-python's origin/main. sh2-python's main has
+  moved past it (2026-12-04: `9d0629a`, FRT input capture on FTI, request S1, and `5bfa4c9`,
+  its docs; local there, not pushed): S1 awaits transcription (docs/requests.md), the next
+  repin.
 - Not run: the cache-on replays of Knuckles' Chaotix and Virtua Racing Deluxe (the
   reference did not run them either); a quiet-machine speed measurement; the A/B layout
   method (that is `-fast`'s, with its scripts/ab.sh).
