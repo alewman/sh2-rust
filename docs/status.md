@@ -1,6 +1,103 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## The repin to 1e10645 (2026-12-04): S1, the FRT's input capture on FTI
+
+**The pin is sh2-python `1e10645cd590d38e7d305c0fbae58f12ee8469f8`** (its origin/main;
+`scripts/env.sh`). `17e33cd..1e10645` is request S1 (`9d0629a`, for the Saturn's
+MINIT/SINIT), its docs and SPDX lines. Transcribed line by line:
+
+- `frt.rs`: the pin's level (`Frt::fti`) and the captures in flight (`Frt::captures`, φ
+  states, in order); `frt_drive_fti` (the edge TCR.IEDG selects, captured at
+  `(t // 4 + 2) * 4`, one capture per drive clock, reschedule); `frt_run_until` makes each
+  capture due by then at its own clock (FRC counted up to it first: `frt_count`, the old
+  body) and `frt_capture` (FRC to ICR, ICF, the INTC); `next_event` names the next capture;
+  an ICR upper-byte read inside a capture's drive clock delays it 4 states (HM figure 11.9);
+  `reset` cancels the captures and keeps the pin; `internal` is layout 2 (clock, FTCSR as
+  read, the pin, the captures), and `load_internal` still takes layout 1 (two integers: the
+  pin at 0, nothing due). The reference's evidence tags (DOC, HYPOTHESIS) are carried in
+  the module docs; "matches the Python" is all this crate claims.
+- `cpu.rs`: `Sh7604::set_fti(level, clock: Option<i64>)` (the reference's
+  `set_fti(level, clock=None)`) and `fti()`. The chip's `fti` field is gone: the FRT keeps
+  the level, as the reference's property does. What Rust forced: the reference's
+  `chip.fti = level` inside a callback is `pins.fti` in the `BusContext` (or `on_ftoa`'s
+  pins), and `set_pins` turns a change into `frt_drive_fti(level, chip.clock)`, the
+  property setter. A board that drives another chip's pin (the Saturn) calls that chip's
+  `set_fti(level, Some(writer_clock))` after the writer's step: the reference's "edge at a
+  clock already counted past" rule covers a target that ran ahead.
+
+**The S1 family** (`make_scenarios.py --only s1`, 36 scenarios, run by `scripts/rung4.sh`
+beside rung 4's, and as `i-s1` at the instruction level by `scripts/rung3i.sh`): every case
+of the reference's tests/test_frt_capture.py as operations (the clock set, the FRT read),
+both edges, the pin through the property path, ICR through TEMP, the delay window's start,
+middle, end and a lower-byte read, a read before it, ICF cleared only after a read of 1 and
+not set by software, ICI with and without ICIE, captures in turn and one per drive clock, a
+narrow pulse, a reset with a capture in flight, the undriven pin, same-chip and fresh-chip
+save states with a capture in flight and with the pin high, FRC written before, at and
+after a capture's clock, IEDG changed in flight, an edge in the past, the external clock
+(no count), a compare match beside a capture; and programs: ICI taken (the handler clears
+ICF), with the external clock (no count: only the capture's own event brings ICI), masked,
+unmasked later, repeated six times, the pin pulsed from a write callback
+(`fti_port`, both edges), FICR read in a loop while 48 edges come (cache off and on). Two
+new lockstep operations, `fti` (`set_fti`) and `frt_internal` (the FRT's internal values
+and the pin), and the board option `fti_port`. `tests/frt_capture.rs` (4): the undriven
+FRT, a layout-1 state, `pins.fti` as an edge at the chip's clock, and the reference's S1
+repro with two chips (the master's SINIT write drives the slave's ICI).
+
+`scripts/ladder.sh` at the new pin, sh2-rust `a555178` (src/ and scripts as committed;
+docs after), 2026-12-04, load 20-27, the reference cache cold
+(`external/reference-cache/1e10645cd590/`; log `external/logs/ladder-1e10645.log`): fmt
+and clippy clean; `cargo test` passed (frt_capture 4 among them); rung 0 66,078 lines
+identical; rung 1 16,600 of 16,600 and identical; rung 2 the four full replays at the
+reference's counts exactly (BC Racers 30,164,032 with 58 `mame-interrupt-after-ldc`, Doom
+34,555,701, Knuckles' Chaotix 32,543,515 with 1,387 `dma-writes`, Virtua Racing Deluxe
+31,791,810) and 4 of 4 two-million-instruction prefixes identical; rung 3 268 of 268;
+**rung 4 203 of 203** (168 + 35 `s1-*`; 204 of 204 with the 36th, below); rung 5 114 of 114 (seed 1) and 50 of 50 (seed 2);
+**rung 3i 695 of 695** (660 + 35 `i-s1-*`; 696 of 696 with the 36th). Speed (reported): 47.4/51.4 M instructions/s
+native, cache off/on (best wall); 33.9/27.6 M on the 32X bus; 18.8 M wasm (cache off).
+
+Rung 6: 19 new faults (`seeded_faults.py` 126-144: the edge inverted, ICR's lower byte
+read without TEMP, ICF never set, the delay window a state late at its start, a state late
+and a state early at its end, the delay 3 states, a capture a drive clock early and a state
+late, two captures in one drive clock, FRC not counted up to a capture, a capture not an
+event with CKS = 3 or before the next count, no ICI request, a reset keeping captures, the
+captures and the pin dropped from the state, `pins.fti` ignored, `set_fti`'s default clock
+0). First run (18 faults, `external/logs/faults-s1.log`): 16 caught, 2 missed. "A capture
+is not an event when the FRT does not count" was a real blind spot (the operations catch
+the FRT up by reading it): the program `s1-ici-external-clock` was added. "The window ends
+a state late" is equivalent (a read at the capture's own clock catches the FRT up first,
+which makes the capture, so nothing at that clock is left to delay): noted, not counted,
+and "ends a state early" added in its place. Rerun with `--only 126,...,144` at `eaab32e` (its scripts; src/ as `a555178`)
+(`external/logs/faults-s1-2.log`): **18 of 18 counted caught** (cargo test 8, rung 4 10; 1
+equivalent noted); the control passes every rung.
+
+**`FAULTS=1 scripts/ladder.sh` at `eaab32e`**, 2026-12-04, load 17-36, the cache warm
+(log `external/logs/ladder-faults-1e10645.log`; `JOBS=2 FAULT_JOBS=4`): rungs 0-5 and 3i as
+above (rung 4 204 of 204, rung 3i 696 of 696, rung 2's replays at the reference's counts and
+4 of 4 prefixes identical); rung 6 the unbroken copy passes every rung, **139 of 139 counted
+faults caught** of 144 (the 5 others noted equivalent: the ladder's `tail -4` shows the UBC's
+unmapped bytes, the INTC's reset order and the ICR window's late end; MOV.L @Rm+,Rm and BSRF
+are the earlier two); first catches cargo test 21, rung 0 7, rung 1 20, rung 3 16, rung 4 15,
+rung 5 48, rung 3i 12. Speed (reported, load ~18): 22.8/57.8 M native cache off/on (the
+off figure a noisy run), 40.7/58.6 M on the 32X bus, 41.4/39.0 M wasm.
+
+**A board that never drives FTI sees no change** (how it was checked):
+
+- The reference itself: every one of the 1,260 pre-existing scenarios (rungs 3, 4, 5, 3i)
+  gives a byte-identical trace at `1e10645` and at `17e33cd` (old and new caches compared by
+  scenario name), as do rung 0's tables, rung 1's corpus and rung 2's four
+  two-million-instruction replay traces. The scenario files themselves are byte-identical to
+  the ones made at `17e33cd`.
+- This crate: the same rungs identical to the reference at the new pin (above), so
+  identical to its traces at the old pin; rung 2's full replays at the same counts.
+- `FRT::next_event` with nothing in flight is the old formula (`tests/frt_capture.rs`).
+- **Save states**: `ChipState.internal`'s `frt` entry gains one integer, the pin (0 for a
+  board that never drives it), as the reference's does (layout 2). A board that serialises
+  `internal` (sega32x-rust's `state.rs` keeps it as a list per module) therefore writes one
+  more integer per SH-2 after its repin; its old states still load (layout 1 is accepted).
+  Whether that board bumps its state version is its call at its repin (sega32x-python's
+  docs on the same change are the model).
+
 ## Branch `instruction-level` (2026-11-30): the instruction timing level, on sh2-python 17e33cd
 
 sh2-python `17e33cd` adds a second timing level a board may choose (`timing="instruction"`,
@@ -276,11 +373,15 @@ has its own trace format (scripts/reference_trace.py).
   carried down (the repin above). The next repin goes the same way: change
   `SH2_PYTHON_PIN`, move the reference cache aside (its directory is keyed by the pin, so
   nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
-- The pin is `17e33cd` (`scripts/env.sh` `SH2_PYTHON_PIN`, since 2026-11-30, branch
-  `instruction-level`, merged into main), in sh2-python's origin/main. sh2-python's main has
-  moved past it (2026-12-04: `9d0629a`, FRT input capture on FTI, request S1, and `5bfa4c9`,
-  its docs; local there, not pushed): S1 awaits transcription (docs/requests.md), the next
-  repin.
+- The pin is `1e10645` (`scripts/env.sh` `SH2_PYTHON_PIN`, since 2026-12-04, S1
+  transcribed; "The repin to 1e10645" at the top), in sh2-python's origin/main. Before it,
+  `17e33cd` (2026-11-30, the instruction level).
+- S1 is not yet in sh2-rust-fast or sh2-rust-turbo (they merge this), nor in the boards:
+  sega32x-rust and its forks pin sh2-rust `f53a14a`; their repin to this main changes no
+  bus cycle (the pin is never driven) but adds one integer to each SH-2's saved
+  `internal` (above).
+- Branches `board-context` and `board-context-v2` are contained in main (v2 by merge, the
+  first by cherry-pick); S1 need not be merged into them: boards repin to main.
 - Not run: the cache-on replays of Knuckles' Chaotix and Virtua Racing Deluxe (the
   reference did not run them either); a quiet-machine speed measurement; the A/B layout
   method (that is `-fast`'s, with its scripts/ab.sh).
