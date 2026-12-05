@@ -170,6 +170,25 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("an illegal-instruction sequence lasts the address error's states", "cpu.rs", "exception_states: [EXCEPTIONS[0].states, EXCEPTIONS[1].states, EXCEPTIONS[2].states],", "exception_states: [EXCEPTIONS[0].states, EXCEPTIONS[1].states, EXCEPTIONS[1].states],"),
     ("the BSC ignores sdram_refresh", "bsc.rs", "} else if !self.refresh {", "} else if false && !self.refresh {"),
     ("the chip never passes sdram_refresh to the BSC", "cpu.rs", "options.area0_width, options.sdram_refresh, clock)", "options.area0_width, true, clock)"),
+    # -- the FRT's input capture on FTI (request S1, sh2-python 1e10645) --
+    ("the capture edge is inverted", "frt.rs", "if level != self.frt.tcr >> 7 {", "if level == self.frt.tcr >> 7 {"),
+    ("ICR's lower byte is read without TEMP", "frt.rs", "if address == 0xFFFFFE13 || address == 0xFFFFFE15 || address == 0xFFFFFE19 {\n            return frt.temp;", "if address == 0xFFFFFE19 {\n            return (frt.icr & 0xFF) as u32;\n        }\n        if address == 0xFFFFFE13 || address == 0xFFFFFE15 {\n            return frt.temp;"),
+    ("a capture never sets ICF", "frt.rs", "self.frt.ftcsr |= ICF;", "self.frt.ftcsr |= 0;"),
+    ("the ICR-read window starts a state late", "frt.rs", "if *c - 4 <= clock && clock < *c {", "if *c - 3 <= clock && clock < *c {"),
+    ("the ICR-read window ends a state late", "frt.rs", "if *c - 4 <= clock && clock < *c {", "if *c - 4 <= clock && clock <= *c {"),
+    ("a delayed capture moves three states", "frt.rs", "                    *c += 4;", "                    *c += 3;"),
+    ("an edge is captured a drive clock early", "frt.rs", "let mut at = (clock.div_euclid(4) + 2) * 4;", "let mut at = (clock.div_euclid(4) + 1) * 4;"),
+    ("an edge is captured a state late", "frt.rs", "let mut at = (clock.div_euclid(4) + 2) * 4;", "let mut at = (clock.div_euclid(4) + 2) * 4 + 1;"),
+    ("two captures may share a drive clock", "frt.rs", "                at = last + 4; // HYPOTHESIS", "                at = last; // HYPOTHESIS"),
+    ("FRC is not counted up to a capture", "frt.rs", "            if at > self.frt.clock {\n                self.frt_count(at);", "            if false {\n                self.frt_count(at);"),
+    ("a capture is not an event when the FRT does not count", "frt.rs", "return if let Some(&first) = self.captures.first() { first } else { NEVER };", "return NEVER;"),
+    ("a capture before the next count is not the next event", "frt.rs", "            if first < when {\n                return first;", "            if false {\n                return first;"),
+    ("a capture does not request ICI", "frt.rs", "            self.frt.ftcsr |= ICF;\n            self.intc_update();", "            self.frt.ftcsr |= ICF;"),
+    ("a reset keeps the captures in flight", "frt.rs", "        self.captures.clear();\n", ""),
+    ("the captures in flight are not in the state", "frt.rs", "        self.captures = values.get(3..).unwrap_or(&[]).to_vec();", "        self.captures.clear();"),
+    ("the FTI level is not in the state", "frt.rs", "        self.fti = if values.len() > 2 { values[2] as u32 } else { 0 };", "        self.fti = 0;"),
+    ("a pin changed in a callback is not an edge", "cpu.rs", "        let clock = self.clock;\n        self.frt_drive_fti(pins.fti, clock);", "        let _ = pins.fti;"),
+    ("set_fti's default clock is 0", "cpu.rs", "let clock = clock.unwrap_or(self.clock);", "let clock = clock.unwrap_or(0);"),
 )  # fmt: skip
 
 # Faults whose change no program can observe (methodology: noted, not counted).

@@ -29,6 +29,11 @@ Families (one JSON file each; scripts/reference_trace.py has the format):
   WDT, INTC, DMAC, DIVU and SCI settings, pins changed between steps, save-state round
   trips, direct on-chip register accesses and resets.
 - ``fresh-*``: the same programs, every save-state round trip into a fresh chip.
+- ``s1-*``: the FRT's input capture on FTI (the reference's request S1, its
+  tests/test_frt_capture.py as operations, and programs): both edges, ICR through TEMP,
+  ICF set and cleared, ICI taken and masked, the figure 11.9 delay, captures while FRC is
+  written, the pin driven from inside a write callback, save states with a capture in
+  flight.
 
 Nothing is read from outside the reference checkout; stdlib only.
 """
@@ -625,6 +630,127 @@ VECTORS = 0x06004000
 HANDLERS = 0x06005000
 
 
+# -- the FRT's input capture (request S1) -------------------------------------------------
+
+FRT_TIER, FRT_FTCSR, FRT_FRC_H, FRT_FRC_L, FRT_TCR, FRT_FICR_H, FRT_FICR_L = (
+    0xFFFFFE10, 0xFFFFFE11, 0xFFFFFE12, 0xFFFFFE13, 0xFFFFFE16, 0xFFFFFE18, 0xFFFFFE19,
+)  # fmt: skip
+INTC_IPRB, INTC_VCRC = 0xFFFFFE60, 0xFFFFFE66
+
+
+def s1_family(out: Path) -> int:
+    """The reference's tests/test_frt_capture.py as operations, and programs that run.
+
+    The tests move a bare chip's clock by hand (``at``: the clock set, then what fell due);
+    here the clock is set and the FRT read, which catches it up (frt.py ``read8``). ``T``
+    keeps every clock past the reset's, on the same phase of φ/4 and φ/8 as the tests'.
+    """
+    nop = 0x0009
+    T = 1000
+    clock = lambda c: ["set", "clock", c]  # noqa: E731
+    ftcsr = ["read", FRT_FTCSR, 8]
+    icr = [["read", FRT_FICR_H, 8], ["read", FRT_FICR_L, 8]]
+    internal = ["frt_internal"]
+    pulse = [["fti", 1, T], ["fti", 0, T]]  # a fall at T: captured at T + 8
+    # The ICI handler reads FTCSR and writes 0 (ICF cleared), then returns.
+    clearing = [0x6980, 0x28A0, 0x002B, nop]  # MOV.B @R8,R9; MOV.B R10,@R8; RTE; NOP
+    ici = [["write", INTC_IPRB, 8, 0x07], ["write", INTC_VCRC, 8, 0x41], ["write", FRT_TIER, 8, 0x80]]
+    unit = {
+        "fall-default": [["fti", 1, T + 100], clock(T + 200), ftcsr, *icr, ["fti", 0, T + 210], internal,
+                         clock(T + 215), ftcsr, clock(T + 216), ftcsr, *icr, internal],
+        "rise-iedg": [["write", FRT_TCR, 8, 0x80], ["fti", 1, T + 64], ["fti", 0, T + 80], internal,
+                      clock(T + 400), ftcsr, *icr],
+        "property": [clock(T + 40), ["set", "fti", 1], ["set", "fti", 0], internal, clock(T + 48), ftcsr, *icr],
+        "icr-temp": [["write", FRT_FRC_H, 8, 0x12], ["write", FRT_FRC_L, 8, 0xF0], ["fti", 1, None], ["fti", 0, None],
+                     internal, clock(T + 100), ["read", FRT_FICR_H, 8], ["write", FRT_FRC_H, 8, 0x55],
+                     ["read", FRT_FICR_L, 8], ["read", FRT_FICR_H, 16], ["read", FRT_FRC_L, 8]],
+        "delay-in-window": [["fti", 1, T], ["fti", 0, T + 133], clock(T + 137), ["read", FRT_FICR_H, 8], internal,
+                            clock(T + 143), ftcsr, clock(T + 144), ftcsr, *icr],
+        "delay-window-start": [["fti", 1, T], ["fti", 0, T + 133], clock(T + 136), ["read", FRT_FICR_H, 8], internal,
+                               clock(T + 144), ftcsr, *icr],
+        "delay-window-end": [["fti", 1, T], ["fti", 0, T + 133], clock(T + 139), ["read", FRT_FICR_H, 8], internal,
+                             clock(T + 144), ftcsr, *icr],
+        "delay-low-byte-only": [["fti", 1, T], ["fti", 0, T + 133], clock(T + 137), ["read", FRT_FICR_L, 8], internal,
+                                clock(T + 140), ftcsr, *icr],
+        "read-before-window": [["fti", 1, T], ["fti", 0, T + 133], clock(T + 135), ["read", FRT_FICR_H, 8], internal,
+                               clock(T + 140), ftcsr, *icr],
+        "icf-clear": [*pulse, clock(T + 8), ["write", FRT_FTCSR, 8, 0x00], ftcsr, ["write", FRT_FTCSR, 8, 0x00], ftcsr],
+        "icf-software": [["write", FRT_FTCSR, 8, 0x80], ftcsr],
+        "ici-icie": [["write", INTC_IPRB, 8, 0x07], ["write", INTC_VCRC, 8, 0x41], *pulse, clock(T + 8), ftcsr,
+                     ["write", FRT_TIER, 8, 0x80], ["state"]],
+        "in-turn": [["fti", 1, T], ["fti", 0, T], ["fti", 1, T + 100], ["fti", 0, T + 102], internal,
+                    clock(T + 50), *icr, clock(T + 108), *icr],
+        "narrow-pulse": [["fti", 1, T], ["fti", 0, T + 20], ["fti", 1, T + 21], clock(T + 40), ftcsr],
+        # Two falls in one drive clock: the second a drive clock later (FRC moves between).
+        "one-per-drive-clock": [["fti", 1, T + 5], ["fti", 0, T + 5], ["fti", 1, T + 6], ["fti", 0, T + 7], internal,
+                                clock(T + 40), *icr, internal],
+        "reset-cancels": [["fti", 1, T], ["fti", 0, T + 10], internal, ["reset", True], internal,
+                          clock(T + 100), ftcsr, internal],
+        "undriven": [internal, clock(T + 600), ftcsr, internal],
+        "save-in-flight": [["fti", 1, T], ["fti", 0, T + 30], clock(T + 32), internal, ["save_restore"], internal,
+                           clock(T + 36), ftcsr, *icr],
+        "fresh-in-flight": [["fti", 1, T], ["fti", 0, T + 30], clock(T + 32), internal, ["fresh_restore"], internal,
+                            clock(T + 36), ftcsr, *icr],
+        "fresh-pin-high": [["fti", 1, T], clock(T + 32), ["fresh_restore"], internal, ["fti", 0, T + 40],
+                           clock(T + 60), ftcsr, *icr],
+        # FRC written around a capture: before it (ICR takes the written value, counted on),
+        # at its clock (the catch-up captures first, then the write) and after it.
+        "frc-written-before": [["fti", 1, T], ["fti", 0, T + 10], clock(T + 14), ["write", FRT_FRC_H, 8, 0x40],
+                               ["write", FRT_FRC_L, 8, 0x00], clock(T + 40), *icr],
+        "frc-written-at": [["fti", 1, T], ["fti", 0, T + 10], clock(T + 16), ["write", FRT_FRC_H, 8, 0x40],
+                           ["write", FRT_FRC_L, 8, 0x00], clock(T + 40), *icr, ["read", FRT_FRC_H, 8]],
+        "frc-written-after": [["fti", 1, T], ["fti", 0, T + 10], clock(T + 20), ["write", FRT_FRC_H, 8, 0x40],
+                              ["write", FRT_FRC_L, 8, 0x00], clock(T + 40), *icr],
+        # IEDG is read at the edge: a TCR write before the capture does not cancel it.
+        "iedg-changed-in-flight": [["fti", 1, T], ["fti", 0, T + 10], ["write", FRT_TCR, 8, 0x80], clock(T + 40),
+                                   ftcsr, *icr, ["fti", 1, T + 50], ["fti", 0, T + 60], internal, clock(T + 100), *icr],
+        # An edge at a clock the FRT has counted past: captured at the next catch-up.
+        "edge-in-the-past": [clock(T + 200), ["read", FRT_FRC_H, 8], ["fti", 1, T], ["fti", 0, T + 10], internal,
+                             clock(T + 210), ftcsr, *icr],
+        # The external clock (CKS = 3, FTCI not sampled): no count, the capture still due.
+        "external-clock": [["write", FRT_TCR, 8, 0x03], *pulse, internal, clock(T + 40), ftcsr, *icr],
+        "frc-match-same-clock": [["write", 0xFFFFFE14, 8, 0x00], ["write", 0xFFFFFE15, 8, 126], ["fti", 1, T],
+                                 ["fti", 0, T], clock(T + 1100), ftcsr, *icr],
+    }  # fmt: skip
+    count = 0
+    for name, ops in unit.items():
+        write(out, f"s1-{name}", edge_scenario([nop], {}, ops, steps=0))
+        count += 1
+    # Programs: ICI taken (and its handler clearing ICF), held off by the mask, the pin
+    # driven from a write callback (the board's MINIT/SINIT), FICR read while edges come.
+    port = 0x06001000
+    loop = [0x6010, 0x6320, 0xAFFC, nop]  # MOV.B @R1,R0; MOV.B @R2,R3; BRA $-4; NOP
+    toggles: list = []
+    for k in range(48):
+        if k == 24:
+            toggles.append(["write", FRT_TCR, 8, 0x80])  # the rising edge from here on
+        toggles += [["fti", (k + 1) & 1, None], ["step", 1 + k % 4]]
+    programs = {
+        "ici-taken": ([nop] * 8, {8: FRT_FTCSR, 10: 0}, [*ici, ["set", "sr", 0x00], ["fti", 1, None], ["fti", 0, None]],
+                      clearing, {}),
+        "ici-masked": ([nop] * 8, {}, [*ici, ["set", "sr", 0x70], ["fti", 1, None], ["fti", 0, None]], None, {}),
+        "ici-unmasked-later": ([0xE000, 0x400E, nop, nop], {8: FRT_FTCSR, 10: 0},
+                               [*ici, ["set", "sr", 0xF0], ["fti", 1, None], ["fti", 0, None]], clearing, {}),
+        "ici-repeated": ([nop, 0xAFFD, nop], {8: FRT_FTCSR, 10: 0},
+                         [*ici, ["set", "sr", 0x00]] + sum(([["fti", 1, None], ["step", 5], ["fti", 0, None], ["step", 9]]
+                                                          for _ in range(6)), []), clearing, {}),
+        "port-pulse": ([0x2122, 0x2132, nop, nop, nop, nop], {1: port, 2: 1, 3: 0, 8: FRT_FTCSR, 10: 0},
+                       [*ici, ["set", "sr", 0x00]], clearing, {"fti_port": port}),
+        "port-rise-iedg": ([0x2122, nop, 0x2132, 0x2122, nop, nop], {1: port, 2: 1, 3: 0, 8: FRT_FTCSR, 10: 0},
+                           [*ici, ["write", FRT_TCR, 8, 0x80], ["set", "sr", 0x00]], clearing, {"fti_port": port}),
+        "ficr-loop": (loop, {1: FRT_FICR_H, 2: FRT_FICR_L}, toggles, None, {}),
+        "ficr-loop-cached": (loop, {1: FRT_FICR_H, 2: FRT_FICR_L}, [["write", 0xFFFFFE92, 8, 0x01], *toggles], None, {}),
+    }  # fmt: skip
+    for name, (ws, regs, ops, handler, board) in programs.items():
+        # Each program ends in BRA $; NOP (no run-off into undefined code and its handler).
+        scenario = edge_scenario(ws + [0xAFFE, nop], regs, ops + [internal], steps=60, handler=handler)
+        scenario["board"].update(board)
+        scenario["ops"].append(internal)
+        write(out, f"s1-{name}", scenario)
+        count += 1
+    return count
+
+
 def fuzz_scenario(forms, seed: int, restore: str = "save_restore") -> dict:
     """``restore`` is the round trip the save-state events make: ``save_restore`` into the
     same chip (the fuzz family), or ``fresh_restore`` into a new chip on the same board (the
@@ -826,7 +952,7 @@ def main() -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--fuzz", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh"), action="append")
+    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "s1"), action="append")
     parser.add_argument("--timing", choices=("pipeline", "instruction"), default="pipeline")
     parser.add_argument("--no-refresh", action="store_true", help="sdram_refresh=False")
     args = parser.parse_args()
@@ -855,6 +981,8 @@ def main() -> int:
         total += rung4_family(root, test_pipeline, args.out)
     if "edges" in families:
         total += edges_family(args.out)
+    if "s1" in families:
+        total += s1_family(args.out)
     if "fuzz" in families and args.fuzz:
         from sh2_python._decode import FORMS
 

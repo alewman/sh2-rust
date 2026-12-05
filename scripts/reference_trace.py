@@ -97,6 +97,9 @@ class Board:
         self.address_waits = {int(a): w for a, w in spec.get("address_waits", {}).items()}
         self.pattern = spec.get("pattern", False)
         self.write_wait = spec.get("write_wait", 0)
+        # A write to this address drives FTI from inside the callback (request S1): the
+        # property setter, an edge at chip.clock (the Rust side's ``pins.fti``).
+        self.fti_port = spec.get("fti_port")
         self.out = out
         self.chip = None
 
@@ -142,6 +145,8 @@ class Board:
         self.put(address, width, value)
         cs = chip.bsc.cycle_states[(address >> 25) & 3]
         self.out.line(f"w {address:08x} {width} {kind} {clock} {cs} {chip.wait} {value:x}")
+        if address == self.fti_port:
+            chip.fti = value & 1
 
     def observe(self, address: int, width: int, kind: int) -> None:
         self.out.line(f"o {address:08x} {width} {kind}")
@@ -337,6 +342,10 @@ class Runner:
             chip.bsc.bus_released()
         elif name == "inject":
             chip.inject_interrupt(op[1], op[2])
+        elif name == "fti":
+            chip.set_fti(op[1], op[2])
+        elif name == "frt_internal":
+            self.out.line("= frt " + ",".join(str(v) for v in chip.frt.internal()) + f" {chip.fti}")
         elif name == "save_restore":
             chip.restore_state(chip.capture_state())
         elif name == "fresh_restore":

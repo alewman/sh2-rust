@@ -98,6 +98,9 @@ struct Board {
     address_waits: HashMap<u32, i64>,
     pattern: bool,
     write_wait: i64,
+    /// A write to this address drives FTI from inside the callback (request S1):
+    /// ``pins.fti``, the reference's property setter.
+    fti_port: Option<u32>,
     out: Out,
 }
 
@@ -141,7 +144,8 @@ impl Board {
         }
         let pattern = spec.get("pattern").and_then(|v| v.as_bool()).unwrap_or(false);
         let write_wait = spec.get("write_wait").map(num).unwrap_or(0);
-        Board { regions, area_waits, address_waits, pattern, write_wait, out }
+        let fti_port = spec.get("fti_port").and_then(|v| v.as_i64()).map(|a| a as u32);
+        Board { regions, area_waits, address_waits, pattern, write_wait, fti_port, out }
     }
 
     fn locate(&mut self, address: u32) -> Option<(usize, usize)> {
@@ -201,6 +205,9 @@ impl Bus for Board {
         let cs = cx.cycle_states[((address >> 25) & 3) as usize];
         let line = format!("w {:08x} {} {} {} {} {} {:x}", address, width, kind, clock, cs, cx.wait, value);
         self.out.line(&line);
+        if Some(address) == self.fti_port {
+            cx.pins.fti = value & 1;
+        }
     }
 
     fn observe(&mut self, address: u32, width: u32, kind: u32) {
@@ -344,7 +351,7 @@ impl Runner {
             "dreq0" => chip.dreq0 = v() as u32,
             "dreq1" => chip.dreq1 = v() as u32,
             "ftci" => chip.ftci = v() as u32,
-            "fti" => chip.fti = v() as u32,
+            "fti" => chip.set_fti(v() as u32, None),
             "clock" => chip.clock = v(),
             "sleeping" => chip.sleeping = truthy(value),
             "replay_interrupts" => chip.replay_interrupts = truthy(value),
@@ -429,6 +436,16 @@ impl Runner {
             "sci_receive" => self.chip().sci_receive(num(&op[1]) as u32),
             "bus_released" => self.chip().bsc.bus_released(),
             "inject" => self.chip().inject_interrupt(num(&op[1]) as u32, num(&op[2])),
+            "fti" => {
+                let clock = op[2].as_i64();
+                self.chip().set_fti(num(&op[1]) as u32, clock);
+            }
+            "frt_internal" => {
+                let chip = self.chip();
+                let values: Vec<String> = chip.frt.internal().iter().map(|v| v.to_string()).collect();
+                let line = format!("= frt {} {}", values.join(","), chip.fti());
+                self.line(&line);
+            }
             "save_restore" => {
                 let state = self.chip().capture_state();
                 self.chip().restore_state(&state);

@@ -87,12 +87,41 @@ need to. Found by this crate's register sweep (edge family), which now keeps DE 
 
 ## Upstream changes awaiting transcription
 
-- **S1, FRT input capture on FTI** (sh2-python `9d0629a`, 2026-12-04; its docs/requests.md,
-  S1): `set_fti(level, clock)`, the edge select, FRC to ICR with ICF, the ICR read delay of
-  HM figure 11.9, ICI, and the FRT's internal state layout 2 (the pin and the captures in
-  flight). Not transcribed yet here, nor in -fast and -turbo: carry it down by a repin.
+None here. **S1, FRT input capture on FTI** (sh2-python `9d0629a`, 2026-12-04; its
+docs/requests.md, S1): **transcribed** by the repin to sh2-python `1e10645` (2026-12-04,
+docs/status.md, "The repin to 1e10645"): `Sh7604::set_fti(level, clock)`, the edge select,
+FRC to ICR with ICF, the ICR read delay of HM figure 11.9, ICI, and the FRT's internal
+state layout 2 (the pin and the captures in flight). Not yet in sh2-rust-fast or
+sh2-rust-turbo: they carry it by merging this.
 
 ## Notes (not requests)
+
+- **S1's figure 11.9 delay, two consequences** (found transcribing S1; questions for the
+  reference, not bugs: both follow from its HYPOTHESIS window, and no hardware is at hand).
+  (a) An upper-byte read of ICR in every drive clock postpones a capture without end: each
+  read inside the window moves it 4 states, into the next window. (b) A delayed capture can
+  land on the clock of the next edge's capture, so two captures share one clock and the
+  first is lost (ICR takes the same FRC twice), against the "one capture per drive clock"
+  rule `drive_fti` keeps when it schedules. Repro (sh2-python at `1e10645`):
+
+  ```python
+  import sys; sys.path.insert(0, "src")
+  from sh2_python import SH7604
+  chip = SH7604(lambda a, w, k: 0, lambda a, w, v, k: None)
+  chip.set_fti(1, 0); chip.set_fti(0, 133)          # due at 140
+  for c in range(137, 200, 4):
+      chip.clock = c; chip._read(0xFFFFFE18, 8)     # ICR's upper byte, once a drive clock
+  print(chip.frt._captures)                         # [204]: 16 drive clocks late
+  chip = SH7604(lambda a, w, k: 0, lambda a, w, v, k: None)
+  chip.set_fti(1, 0); chip.set_fti(0, 1)            # due at 8
+  chip.set_fti(1, 2); chip.set_fti(0, 5)            # due at 12
+  chip.clock = 5; chip._read(0xFFFFFE18, 8)         # the first moves to 12
+  print(chip.frt._captures)                         # [12, 12]
+  ```
+
+  What would settle it: an SH7604 with FTI on a signal of known timing, reading ICR in a
+  tight loop across edges. This crate transcribes the behaviour as it is (the `s1-ficr-loop*`
+  scenarios reach both).
 
 - A 16-byte DMA unit with a TCR that is not a multiple of 4 wraps past 0 and runs
   about 2^22 transfers in one `step()` (HM 9.2.3 says to set 4 × the count; the chip's

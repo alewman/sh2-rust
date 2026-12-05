@@ -25,9 +25,44 @@
 //! overflow), so a long gap costs a few operations, not one per count. The chip asks
 //! ``next_event`` for the clock of the next flag change and calls ``run_until``.
 //!
-//! Not modelled yet (rung 5): the external clock FTCI and input capture on FTI (the pins
-//! exist as ``chip.ftci``/``chip.fti`` but are not sampled), the one-clock input-capture
-//! delay of HM figure 11.9, module standby.
+//! Input capture on FTI (request S1, for the Saturn's MINIT/SINIT): the board drives the
+//! pin with ``chip.set_fti(level, clock)`` (or changes ``pins.fti`` inside a callback, an
+//! edge at ``chip.clock``); the FRT keeps the level in [`Frt::fti`]. On the edge TCR.IEDG
+//! selects (0, falling, the initial value; 1, rising: DOC, HM 11.2.6), FRC is copied to ICR
+//! and FTCSR.ICF is set on the same clock (DOC: HM 11.2.3, 11.4.5 and figure 11.10), and
+//! with TIER.ICIE the FRT requests ICI at VCRC.FICV (DOC: HM 11.2.4, 11.5 table 11.3).
+//! ICR (FICR) reads through TEMP like FRC (DOC: HM 11.3). The capture is timed on the
+//! timer drive clock, φ/4 (DOC: HM 11.7 note 1; figures 11.8-11.10 draw the capture
+//! signal on it), at the granularity of the rest of this module:
+//!
+//! - HYPOTHESIS (the figures give no states): the drive clock's edges fall on the φ states
+//!   that are multiples of 4 (the phase the φ/8 count already assumes); the pin is sampled
+//!   on the first drive-clock edge after the pin's edge, the capture signal lasts one drive
+//!   clock (figure 11.8), and ICF and ICR change at its end (figure 11.10), so an edge at
+//!   state ``t`` is captured at ``(t // 4 + 2) * 4``: 5 to 8 states later. A count of FRC
+//!   at that same state comes first (ICR takes the counted value). What would settle it: a
+//!   Saturn (or any SH7604 board) with FTI on a signal of known timing, reading ICR
+//!   against FRC at φ/8 over many phases of the edge.
+//! - DOC (HM 11.4.4, figure 11.9): when the capture signal comes while ICR's upper byte is
+//!   being read, the capture is delayed by one drive clock. HYPOTHESIS for the window: this
+//!   core makes an on-chip access in one state, so "while" is an upper-byte read of ICR at
+//!   a state inside the capture signal's drive clock (``c - 4 <= read < c`` for a capture
+//!   due at ``c``); the capture moves to ``c + 4``.
+//! - DOC (HM 11.2.3): the input pulse must be at least six φ wide to be captured reliably.
+//!   HYPOTHESIS: a narrower pulse is captured all the same (the model has no synchroniser
+//!   to miss it); the Saturn's write-strobe width is saturn-python's question (its U list).
+//! - HYPOTHESIS: IEDG is read at the pin's edge (a TCR write between the edge and the
+//!   capture does not cancel it); every selected edge is captured in turn, each at its own
+//!   clock; an edge given at a clock the FRT has already counted past (the board let this
+//!   chip run ahead of the writer) is captured when the FRT next catches up, with the FRC
+//!   of that moment; a reset cancels captures in flight (ICR is H'0000 after a reset, HM
+//!   11.2.3) and leaves the pin's level, which is the board's.
+//!
+//! (All of the above is the reference's, sh2-python `frt.py` at `1e10645`: "matches the
+//! Python" is what this crate proves; the tags are the reference's evidence.)
+//!
+//! Not modelled yet (rung 5): the external clock FTCI (the pin exists as ``chip.ftci``
+//! but is not sampled), module standby.
 
 use crate::bus::Bus;
 use crate::cpu::Sh7604;
@@ -70,6 +105,11 @@ pub struct Frt {
     /// FTCSR as last read: a flag clears only after being read as 1.
     pub flags_read: u32,
     pub clock: i64,
+    /// The FTI pin's level, as the board last drove it (0 until it does: the core's
+    /// choice; a board sets its idle level with ``chip.set_fti`` before reset).
+    pub fti: u32,
+    /// The φ states at which captures are due, in order (edges seen, not yet captured).
+    pub captures: Vec<i64>,
 }
 
 impl Frt {
@@ -104,21 +144,29 @@ impl Frt {
         self.ftob = 0;
         self.flags_read = 0;
         self.clock = clock;
+        self.captures.clear();
     }
 
     pub fn divider(&self) -> i64 {
         DIVIDERS[(self.tcr & 3) as usize]
     }
 
-    /// The clock of the next count that sets a flag or changes a pin, or NEVER.
+    /// The clock of the next count that sets a flag or changes a pin, or of the next
+    /// input capture, or NEVER.
     pub fn next_event(&self) -> i64 {
         let div = self.divider();
         if div == 0 {
-            return NEVER;
+            return if let Some(&first) = self.captures.first() { first } else { NEVER };
         }
         let frc = self.frc;
         let k = ((self.ocra - frc) & 0xFFFF).min((self.ocrb - frc) & 0xFFFF).min(0xFFFF - frc);
-        (self.clock.div_euclid(div) + k + 1) * div
+        let when = (self.clock.div_euclid(div) + k + 1) * div;
+        if let Some(&first) = self.captures.first() {
+            if first < when {
+                return first;
+            }
+        }
+        when
     }
 
     // -- interrupts (HM 11.5, table 11.3) -------------------------------------------
@@ -160,8 +208,20 @@ impl Frt {
 impl<B: Bus> Sh7604<B> {
     // -- counting ---------------------------------------------------------------
 
-    /// Count every timer input clock up to ``clock`` (φ states since reset).
+    /// Count every timer input clock up to ``clock`` (φ states since reset), and make
+    /// the input captures due by then, each at its own clock.
     pub(crate) fn frt_run_until(&mut self, clock: i64) {
+        while !self.frt.captures.is_empty() && self.frt.captures[0] <= clock {
+            let at = self.frt.captures.remove(0);
+            if at > self.frt.clock {
+                self.frt_count(at);
+            }
+            self.frt_capture();
+        }
+        self.frt_count(clock);
+    }
+
+    fn frt_count(&mut self, clock: i64) {
         let div = self.frt.divider();
         let last = self.frt.clock;
         self.frt.clock = clock;
@@ -224,6 +284,42 @@ impl<B: Bus> Sh7604<B> {
         }
     }
 
+    // -- input capture (HM 11.2.3, 11.4.4, 11.4.5) ----------------------------------------
+
+    /// The board drives FTI to ``level`` at ``clock`` (this chip's φ states).
+    ///
+    /// The edge TCR.IEDG selects schedules a capture (module docs: when, and what is
+    /// HYPOTHESIS); the chip is rescheduled so the capture, and ICI, are seen at the
+    /// boundary where they fall due.
+    pub(crate) fn frt_drive_fti(&mut self, level: u32, clock: i64) {
+        let level = level & 1;
+        if level == self.frt.fti {
+            return;
+        }
+        self.frt.fti = level;
+        if level != self.frt.tcr >> 7 {
+            return; // IEDG = 0 captures a fall, 1 a rise (DOC: HM 11.2.6)
+        }
+        let mut at = (clock.div_euclid(4) + 2) * 4; // HYPOTHESIS: sampled, then one drive clock (φ/4) later
+        let captures = &mut self.frt.captures;
+        if let Some(&last) = captures.last() {
+            if last >= at {
+                at = last + 4; // HYPOTHESIS: one capture per drive clock, in order
+            }
+        }
+        captures.push(at);
+        self.reschedule();
+    }
+
+    /// FRC to ICR and ICF set, on the same clock (DOC: HM 11.4.5, figure 11.10).
+    fn frt_capture(&mut self) {
+        self.frt.icr = self.frt.frc;
+        if self.frt.ftcsr & ICF == 0 {
+            self.frt.ftcsr |= ICF;
+            self.intc_update();
+        }
+    }
+
     // -- registers (HM 11.2, 11.3) ------------------------------------------------------
 
     pub(crate) fn frt_read8(&mut self, address: u32) -> u32 {
@@ -237,6 +333,18 @@ impl<B: Bus> Sh7604<B> {
             frt.flags_read = frt.ftcsr;
             return frt.ftcsr;
         }
+        if address == 0xFFFFFE18 && !frt.captures.is_empty() {
+            // DOC (HM 11.4.4, figure 11.9): a capture signal during the ICR upper-byte
+            // read delays the capture one drive clock. HYPOTHESIS: the window is the
+            // signal's drive clock, c - 4 <= read < c (module docs).
+            for c in frt.captures.iter_mut() {
+                if *c - 4 <= clock && clock < *c {
+                    *c += 4;
+                }
+            }
+            self.reschedule();
+        }
+        let frt = &mut self.frt;
         if address == 0xFFFFFE12 || address == 0xFFFFFE14 || address == 0xFFFFFE18 {
             let word = match address {
                 0xFFFFFE12 => frt.frc,
@@ -288,7 +396,8 @@ impl<B: Bus> Sh7604<B> {
                 self.frt.ocra = ((self.frt.temp << 8) | value) as i64;
             }
         } else if address == 0xFFFFFE16 {
-            // A new clock source starts counting from the current clock.
+            // IEDG (7), CKS1-0 (1-0); bits 6-2 read 0 (HM 11.2.6). A new clock source
+            // starts counting from the current clock.
             self.frt.tcr = value & 0x83;
         } else if address == 0xFFFFFE17 {
             // Bits 7-5 read 1, bits 3-2 read 0 (HM 11.2.7).
@@ -315,13 +424,19 @@ impl<B: Bus> Sh7604<B> {
 }
 
 impl Frt {
-    /// The clock FRC was last counted to, and FTCSR as last read.
+    /// The clock FRC was last counted to, FTCSR as last read, the FTI pin's level and
+    /// the clocks of the captures in flight (layout 2, S1; layout 1 was the first two).
     pub fn internal(&self) -> Vec<i64> {
-        vec![self.clock, self.flags_read as i64]
+        let mut values = vec![self.clock, self.flags_read as i64, self.fti as i64];
+        values.extend_from_slice(&self.captures);
+        values
     }
 
     pub fn load_internal(&mut self, values: &[i64]) {
+        // A layout-1 state (before S1) has no pin and no capture: FTI at 0, none due.
         self.clock = values[0];
         self.flags_read = values[1] as u32;
+        self.fti = if values.len() > 2 { values[2] as u32 } else { 0 };
+        self.captures = values.get(3..).unwrap_or(&[]).to_vec();
     }
 }

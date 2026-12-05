@@ -10,7 +10,10 @@
 //!
 //! Pins in are plain fields the board sets, also from inside a callback (through the
 //! callback's [`crate::bus::BusContext`]): ``irl`` (0-15, the inverted IRL3-IRL0 level),
-//! ``nmi`` (the pin's level; the edge is detected), ``dreq0``/``dreq1``, ``ftci``/``fti``.
+//! ``nmi`` (the pin's level; the edge is detected), ``dreq0``/``dreq1``, ``ftci``; ``fti``
+//! is a method (the FRT keeps the level): [`Sh7604::set_fti`] drives it with an edge
+//! time, and changing ``pins.fti`` inside a callback is an edge at ``chip.clock`` (the
+//! reference's property setter; frt.rs).
 //! Pins out are the [`Bus`] methods ``on_ftoa(level, clock)``, ``on_ftob``,
 //! ``on_dack(channel, clock)``, ``on_txd(byte, clock)``, ``on_wdtovf(clock)``.
 //! ``observe(address, width, kind)``, when the ``observe`` flag is set, sees every CPU
@@ -239,7 +242,7 @@ pub struct Sh7604<B: Bus> {
     pub dreq0: u32,
     pub dreq1: u32,
     pub ftci: u32,
-    pub fti: u32,
+    // ``fti`` is a method: the FRT keeps the level (set_fti).
     /// Inside a bus callback: the board adds WAIT-pin states here (0 on entry).
     pub wait: i64,
     pub clock: i64,
@@ -377,8 +380,7 @@ impl<B: Bus> Sh7604<B> {
             nmi: 1, // the NMI pin idles high; NMIE = 0 takes the falling edge
             dreq0: 0,
             dreq1: 0,
-            ftci: 0,
-            fti: 0,
+            ftci: 0, // ``fti`` is the FRT's (set_fti)
             wait: 0,
             clock,
             r: [u; 16],
@@ -474,16 +476,19 @@ impl<B: Bus> Sh7604<B> {
     // -- the board's callbacks (bus.rs: what Rust forces) ------------------------------
 
     pub fn pins(&self) -> Pins {
-        Pins { irl: self.irl, nmi: self.nmi, dreq0: self.dreq0, dreq1: self.dreq1, ftci: self.ftci, fti: self.fti }
+        Pins { irl: self.irl, nmi: self.nmi, dreq0: self.dreq0, dreq1: self.dreq1, ftci: self.ftci, fti: self.frt.fti }
     }
 
+    /// The board's pins back from a callback (or set directly). ``fti`` is the
+    /// reference's property setter: a change is ``set_fti(level)`` at ``chip.clock``.
     pub fn set_pins(&mut self, pins: Pins) {
         self.irl = pins.irl;
         self.nmi = pins.nmi;
         self.dreq0 = pins.dreq0;
         self.dreq1 = pins.dreq1;
         self.ftci = pins.ftci;
-        self.fti = pins.fti;
+        let clock = self.clock;
+        self.frt_drive_fti(pins.fti, clock);
     }
 
     /// ``self.read(address, width, kind)``: the board's read callback, with the chip's
@@ -689,6 +694,25 @@ impl<B: Bus> Sh7604<B> {
         self.r[15] = self.read32(base + 4);
         self.pipeline_restart();
         self.reschedule();
+    }
+
+    // -- pins in with a time ---------------------------------------------------------
+
+    /// Drive the FTI pin (the FRT's input capture input) to ``level`` at ``clock``.
+    ///
+    /// ``clock`` is in this chip's φ states (``chip.clock``'s scale); `None`, the chip's
+    /// own ``clock``. A board whose other master makes the edge from inside its own bus
+    /// callback (the Saturn's MINIT/SINIT) passes that writer's clock. The FRT captures
+    /// FRC on the edge TCR.IEDG selects (frt.rs says when; request S1).
+    pub fn set_fti(&mut self, level: u32, clock: Option<i64>) {
+        let clock = clock.unwrap_or(self.clock);
+        self.frt_drive_fti(level, clock);
+    }
+
+    /// The FTI pin's level. Changing it is ``set_fti(level, None)``, or ``pins.fti``
+    /// inside a callback.
+    pub fn fti(&self) -> u32 {
+        self.frt.fti
     }
 
     // -- state -------------------------------------------------------------------------
