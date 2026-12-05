@@ -728,6 +728,11 @@ def s1_family(out: Path) -> int:
     programs = {
         "ici-taken": ([nop] * 8, {8: FRT_FTCSR, 10: 0}, [*ici, ["set", "sr", 0x00], ["fti", 1, None], ["fti", 0, None]],
                       clearing, {}),
+        # CKS = 3 (FTCI, not sampled): FRC never counts, so only the capture's own event
+        # brings the FRT up to date and ICI in (rung 6 found the operations alone blind).
+        "ici-external-clock": ([nop] * 8, {8: FRT_FTCSR, 10: 0},
+                               [*ici, ["write", FRT_TCR, 8, 0x03], ["set", "sr", 0x00], ["fti", 1, None], ["fti", 0, None]],
+                               clearing, {}),
         "ici-masked": ([nop] * 8, {}, [*ici, ["set", "sr", 0x70], ["fti", 1, None], ["fti", 0, None]], None, {}),
         "ici-unmasked-later": ([0xE000, 0x400E, nop, nop], {8: FRT_FTCSR, 10: 0},
                                [*ici, ["set", "sr", 0xF0], ["fti", 1, None], ["fti", 0, None]], clearing, {}),

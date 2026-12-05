@@ -176,6 +176,7 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("a capture never sets ICF", "frt.rs", "self.frt.ftcsr |= ICF;", "self.frt.ftcsr |= 0;"),
     ("the ICR-read window starts a state late", "frt.rs", "if *c - 4 <= clock && clock < *c {", "if *c - 3 <= clock && clock < *c {"),
     ("the ICR-read window ends a state late", "frt.rs", "if *c - 4 <= clock && clock < *c {", "if *c - 4 <= clock && clock <= *c {"),
+    ("the ICR-read window ends a state early", "frt.rs", "if *c - 4 <= clock && clock < *c {", "if *c - 4 <= clock && clock < *c - 1 {"),
     ("a delayed capture moves three states", "frt.rs", "                    *c += 4;", "                    *c += 3;"),
     ("an edge is captured a drive clock early", "frt.rs", "let mut at = (clock.div_euclid(4) + 2) * 4;", "let mut at = (clock.div_euclid(4) + 1) * 4;"),
     ("an edge is captured a state late", "frt.rs", "let mut at = (clock.div_euclid(4) + 2) * 4;", "let mut at = (clock.div_euclid(4) + 2) * 4 + 1;"),
@@ -193,6 +194,7 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
 
 # Faults whose change no program can observe (methodology: noted, not counted).
 EQUIVALENT = {
+    "the ICR-read window ends a state late": "a read at the capture's own clock catches the FRT up first (read8's run_until), which makes the capture, so no capture at that clock is left to delay",
     "MOV.L @Rm+,Rm increments too": "the load writes Rm after the increment: R[n] = value overwrites it",
     "BSRF writes PR before reading Rm": "PR is not one of R0-R15, so reading Rm after writing PR reads the same value",
     "the UBC answers unmapped bytes": "an unmapped byte is never written (write8 checks the map), so it reads 0 either way",
