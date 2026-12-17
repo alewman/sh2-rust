@@ -635,7 +635,9 @@ impl<B: Bus> Sh7604<B> {
     }
 
     /// Each area's two banks (open row, ready, precharge allowed), CMF as last read,
-    /// then the chip's refresh fields (``refresh_end``, ``bsc_due``, core.rs).
+    /// then the chip's refresh fields (``refresh_end``, ``bsc_due``, core.rs) and the
+    /// next request not yet made (``refresh_at``: one already due at a step boundary is
+    /// made at the next step's start, and the registers alone give the match after it).
     pub(crate) fn bsc_internal(&self) -> Vec<i64> {
         let mut out: Vec<i64> = Vec::new();
         for area in 0..4 {
@@ -646,6 +648,7 @@ impl<B: Bus> Sh7604<B> {
         out.push(self.bsc.cmf_read as i64);
         out.push(self.refresh_end);
         out.push(self.bsc_due);
+        out.push(self.bsc.refresh_at);
         out
     }
 
@@ -659,5 +662,6 @@ impl<B: Bus> Sh7604<B> {
         self.bsc.cmf_read = values[24] != 0;
         self.refresh_end = values[25];
         self.bsc_due = values[26];
+        self.bsc.refresh_at = values[27];
     }
 }

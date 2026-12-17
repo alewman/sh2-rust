@@ -92,6 +92,53 @@ fn a_state_loaded_into_a_fresh_chip_continues_exactly() {
 }
 
 #[test]
+fn a_refresh_request_due_at_the_step_boundary_is_in_the_state() {
+    // sh2-python bd8fad8: a refresh request that fell due by the end of a step
+    // (refresh_at <= clock) is made at the next step's start; the registers alone give
+    // the next match after it, so the state must carry refresh_at (saturn-rust's Virtua
+    // Fighter 2 round trip at frame 3,900, the master's request falling at the frame's
+    // last step end).
+    for cache in [false, true] {
+        let mut original = bench::setup_32x(cache);
+        let mut due = false;
+        for _ in 0..20_000 {
+            if original.chip.pc == 0x11A {
+                original.chip.pc = 0x100;
+            }
+            original.chip.step();
+            if original.chip.bsc.refresh_at <= original.chip.clock {
+                due = true;
+                break;
+            }
+        }
+        assert!(due && original.chip.bsc.refresh_at <= original.chip.clock);
+        let saved = original.chip.capture_state();
+        let mut fresh = bench::setup_32x(cache);
+        fresh.chip.bus.low.copy_from_slice(&original.chip.bus.low);
+        fresh.chip.bus.high.copy_from_slice(&original.chip.bus.high);
+        fresh.chip.restore_state(&saved);
+        assert_eq!(fresh.chip.bsc.refresh_at, original.chip.bsc.refresh_at);
+        assert_eq!(fresh.chip.capture_state(), original.chip.capture_state());
+        let run = |h: &mut Harness| -> (Vec<i64>, Vec<u32>, Vec<u32>) {
+            let mut states = Vec::new();
+            for _ in 0..400 {
+                if h.chip.pc == 0x11A {
+                    h.chip.pc = 0x100;
+                }
+                states.push(h.chip.step());
+            }
+            (states, h.chip.r.to_vec(), vec![h.chip.pc, h.chip.sr])
+        };
+        let (a_states, a_r, a_misc) = run(&mut original);
+        let (b_states, b_r, b_misc) = run(&mut fresh);
+        assert_eq!(b_states, a_states);
+        assert_eq!(b_r, a_r);
+        assert_eq!(b_misc, a_misc);
+        assert_eq!(fresh.chip.capture_state(), original.chip.capture_state());
+    }
+}
+
+#[test]
 fn the_per_step_capture_is_the_save_state_without_internal() {
     // The reference's tests/test_state.py (sh2-python 9817fc8): capture_state(internal=False).
     let mut h = bench::setup_32x(true);
