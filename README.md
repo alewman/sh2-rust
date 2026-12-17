@@ -8,7 +8,8 @@
 A Rust **Hitachi SH7604 (SH-2)** core, the CPU of the 32X and the Saturn with its
 on-chip cache, BSC (ordinary and synchronous DRAM, refresh, the write buffer), INTC,
 DMAC, DIVU, FRT, WDT, SCI, UBC and power-down, transcribed module for module from
-[sh2-python](https://github.com/alewman/sh2-python) at `1e10645` and proven equivalent to it: every bus cycle
+[sh2-python](https://github.com/alewman/sh2-python) at `bd8fad8` (the BSC's internal
+carries `refresh_at`, 2026-12-17; before it `1e10645`) and proven equivalent to it: every bus cycle
 (address, value, direction, width, kind, the state it starts on), every step's states,
 registers and state, and every pipeline-scheduler event identical. Tier `x-rust` of the
 charter: "matches the Python" is what this repository proves. How well the Python

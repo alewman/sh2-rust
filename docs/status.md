@@ -1,6 +1,35 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## The repin to bd8fad8 (2026-12-17): the BSC's internal carries refresh_at
+
+**The pin is sh2-python `bd8fad8904c9d60d28f0dedfadb8a94b1e501158`** (stern's local main,
+not pushed; `scripts/env.sh`). `1e10645..bd8fad8` is one commit: a refresh request that
+fell due by the end of a step (`refresh_at <= clock`) is made at the next step's start, but
+the registers alone give the next match after it, so the state must carry `refresh_at`
+(OBSERVED 2026-12-17: saturn-rust's Virtua Fighter 2 round trip at frame 3,900 differed;
+keeping `refresh_at` cleared all 20 differences on the bench route and the 4 on the start
+route). Transcribed line for line in `303ee26`: `bsc_internal` appends `refresh_at` as its
+28th value and `bsc_load_internal` restores it from `values[27]`; the matching test is
+`tests/rung0.rs`'s `a_refresh_request_due_at_the_step_boundary_is_in_the_state` (cache off
+and on, the 32x BSC, 400 steps after a fresh-chip restore).
+
+Gate, 2026-12-17 (PyPy 3.11 as the reference interpreter; reference cache warm at the new
+pin; load 7-14):
+
+- `scripts/ladder.sh` (rungs 0-5 and 3i, speed reported): fmt and clippy clean; cargo test
+  passed; rung 0 66,078 lines identical; rung 1 16,600 of 16,600 cases match expected and
+  lockstep identical; rung 2 skipped (no MAME traces on this PC); rung 3 268 of 268; rung 4
+  204 of 204; rung 5 114 of 114 (seed 1) and 50 of 50 (seed 2); rung 3i 696 of 696;
+  **ladder passed**. Speed (reported, load 7-14): 61-64 M instructions/s off cache, 58-62 M
+  on cache, 56-61 M on the 32X bus off cache, 61-64 M on cache; wasm skipped (no target).
+- `FAULTS=1 scripts/ladder.sh` (`FAULT_JOBS=6`, 17:15:37-17:23:53 UTC): every rung as above;
+  rung 6 **139 of 139 counted faults caught** of 144 (5 equivalent noted; first catches
+  cargo test 22, rung 0 7, rung 1 20, rung 3 16, rung 4 15, rung 5 47, rung 3i 12); ladder
+  passed. One fault (164, the last access left open at retire) hung cargo test's rung3i test
+  binary; its process was stopped at 184 s (the clean binary runs in seconds: a hang, as the
+  script's own per-command limit treats it) and counted caught by cargo test.
+
 ## The repin to 1e10645 (2026-12-04): S1, the FRT's input capture on FTI
 
 **The pin is sh2-python `1e10645cd590d38e7d305c0fbae58f12ee8469f8`** (its origin/main;
@@ -373,9 +402,9 @@ has its own trace format (scripts/reference_trace.py).
   carried down (the repin above). The next repin goes the same way: change
   `SH2_PYTHON_PIN`, move the reference cache aside (its directory is keyed by the pin, so
   nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
-- The pin is `1e10645` (`scripts/env.sh` `SH2_PYTHON_PIN`, since 2026-12-04, S1
-  transcribed; "The repin to 1e10645" at the top), in sh2-python's origin/main. Before it,
-  `17e33cd` (2026-11-30, the instruction level).
+- The pin is `bd8fad8` (`scripts/env.sh` `SH2_PYTHON_PIN`, since 2026-12-17, the BSC's
+  internal carrying `refresh_at`; "The repin to bd8fad8" at the top). Before it,
+  `1e10645` (2026-12-04, S1 transcribed), `17e33cd` (2026-11-30, the instruction level).
 - S1 is not yet in sh2-rust-fast or sh2-rust-turbo (they merge this), nor in the boards:
   sega32x-rust and its forks pin sh2-rust `f53a14a`; their repin to this main changes no
   bus cycle (the pin is never driven) but adds one integer to each SH-2's saved
