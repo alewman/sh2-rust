@@ -1,6 +1,44 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## The repin to sh2-python `f3283c3` (2026-12-19): BCR1.A0LW 00 reset, DIVU early state and H'18-3F words
+
+**The pin is sh2-python `f3283c388e9be507ed88005bba8858108a340a1e`** (`scripts/env.sh`).
+`5eca310..f3283c3` carries sh2-python's C22 (BCR1.A0LW resets to 00, 3 waits; HM 7.2.1's
+A0LW table and the appendix against the bit diagram's H'03F0; provisional, Saturn
+decision 7-36), U12 (the overflowing DIVU's early state is three steps of non-restoring
+division, as Ymir 0.4.1 and Mednafen 1.32.1 agree; OBSERVED, provisional; Saturn
+decision 7-37) and U14 (H'FFFFFF18 and H'FFFFFF1C are the division's end words remainder
+and quotient, written without starting anything; H'FFFFFF20-3F repeat H'FFFFFF00-1F;
+OBSERVED). Transcribed line for line in `5b630a1`:
+- `src/bsc.rs`: BCR1's reset value H'03C0.
+- `src/cpu.rs`: the DIVU's claim H'FFFFFF00-3F.
+- `src/divu.rs`: `early_state` (non-restoring; three steps), the `at18`/`at1c` fields,
+  state entries AT18/AT1C (a load falls back to DVDNTH/DVDNTL for older states), reads
+  (0x18/0x1C) and write stores.
+- `tests/rung0.rs`: the 11 overflow early states (the function and through the chip),
+  the words and mirrors, `board_wait_states_lengthen_the_cycle`,
+  `area0_long_wait_resets_to_three_waits` (master and slave), and the speed-loop counts
+  378,287 (cache off) and 266,590 (cache on), 6 states fewer than 0d61a66's (the reset's
+  two area-0 vector reads at 3 waits).
+
+Gate, 2026-12-19 (PyPy 3.11 as the reference interpreter; job-budget slot 1, 8 GiB
+cgroup cap, `--ulimit-v-kb 12582912`; 21:41:40-22:12:45 UTC, 1,865 s, load ~7):
+
+- `FAULTS=1 JOBS=1 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo test
+  passed; rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and lockstep identical;
+  rung 2 skipped (no MAME traces on this PC); rung 3 268 of 268; rung 4 204 of 204;
+  rung 5 114 of 114 and 50 of 50; rung 3i 696 of 696; rung 6 **139 of 139 counted faults
+  caught** (144 listed; the three equivalent lines kept in the log's last four are 101,
+  104, 130; first catches cargo test 26, rung 0 7, rung 1 20, rung 3 15, rung 4 15, rung
+  5 44, rung 3i 12); **ladder passed**. One fault ("the last access is left open at
+  retire", instruction.rs) hung rung3i's test binary; its process was stopped by hand
+  after about 15 minutes (the clean binary runs in seconds; the script's own
+  per-command limit is 3,600 s) and counted caught at rung 3i, as the 07:39 gate
+  recorded for the same fault at 202 s.
+  Speed reported (load ~7): native best wall 63.4 / 65.9 / 56.2 / 67.9 M instructions/s
+  (off / on cache / 32X off / 32X on); wasm under Node 22.19.0 36.8 / 37.3 M (off / on).
+
 ## The repin to sh2-python `5eca310` (2026-12-19): the WDT's OVF clears on a TME-off write
 
 **The pin is sh2-python `5eca310`** (`scripts/env.sh`; pushed on GitHub). `bd8fad8..5eca310`
