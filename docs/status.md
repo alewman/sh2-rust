@@ -1,6 +1,36 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## The repin to sh2-python `5eca310` (2026-12-19): the WDT's OVF clears on a TME-off write
+
+**The pin is sh2-python `5eca310`** (`scripts/env.sh`; pushed on GitHub). `bd8fad8..5eca310`
+is decision 7-31 (U16): a keyed WTCSR write (A5h) with TME = 0 clears OVF whatever bit 7
+is written as, after the read-1-write-0 load; A582h leaves WTCSR 1Ah and ITI requested
+once, A5A2h keeps OVF and ITI (OBSERVED on Ymir 0.4.1 and Mednafen 1.32.1, saturn-python's
+`validation/wdt_iti.py`; HYPOTHESIS for the chip). Transcribed line for line in `2c220eb`:
+`src/wdt.rs`'s WTCSR write clears OVF when TME is off; `tests/rung0.rs` adds the
+reference's matching test `a_wtcsr_write_with_tme_off_clears_ovf`.
+
+Gate, 2026-12-19 (PyPy 3.11 as the reference interpreter; job-budget slot 1, 8 GiB
+cgroup cap; 07:39:41-07:57:36 UTC, 1075 s):
+
+- `FAULTS=1 JOBS=1 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo test
+  passed; rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and lockstep identical;
+  rung 2 skipped (no MAME traces on this PC); rung 3 268 of 268; rung 4 204 of 204;
+  rung 5 114 of 114 and 50 of 50; rung 3i 696 of 696; rung 6 **139 of 139 counted faults
+  caught** (144 listed; equivalents 101, 104, 130 noted in the log; first catches cargo
+  test 24, rung 0 7, rung 1 20, rung 3 15, rung 4 15, rung 5 46, rung 3i 12); **ladder
+  passed**. One fault (164, the last access left open at retire) hung cargo test's rung3i
+  test binary; its process was stopped at 202 s (the clean binary runs in seconds; the
+  script's own per-command limit is 3,600 s) and counted caught by cargo test.
+  Speed reported (load ~7 from a concurrent saturn-rust-fast build): native best wall
+  66.1 / 71.1 / 61.5 / 69.5 M instructions/s (off / on cache / 32X off / 32X on), wasm
+  under Node 22.19 40.0 / 41.9 M (off / on).
+- Note on the virtual-memory guard: the first attempt passed every rung the same way
+  (rung 6 139/139) but `speed.sh`'s reported wasm step aborted under `ulimit -v 8388608`
+  (Node 22 V8 reserves >8 GiB of virtual address space: `WebAssembly.instantiate(): Out of
+  memory`); the rerun used `job-budget.py run --ulimit-v-kb 12582912` for this job only
+  (actual memory still capped at 8 GiB by the cgroup; peak 706.44 MiB).
 ## The repin to bd8fad8 (2026-12-17): the BSC's internal carries refresh_at
 
 **The pin is sh2-python `bd8fad8904c9d60d28f0dedfadb8a94b1e501158`** (stern's local main,
