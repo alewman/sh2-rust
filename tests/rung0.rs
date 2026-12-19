@@ -153,6 +153,30 @@ fn the_per_step_capture_is_the_save_state_without_internal() {
 }
 
 #[test]
+fn a_wtcsr_write_with_tme_off_clears_ovf() {
+    // sh2-python 5eca310 (U16; Saturn decision 7-31): A582h (TME off, OVF written as 1,
+    // WTCSR not read) clears OVF and ITI; A5A2h keeps them (OBSERVED on Ymir and
+    // Mednafen, saturn-python's validation/wdt_iti.py).
+    let mut image = vec![0u8; 0x200];
+    image[..8].copy_from_slice(&[0, 0, 1, 0, 0x06, 0, 0x80, 0]);
+    image[0x100..0x104].copy_from_slice(&[0xAF, 0xFE, 0x00, 0x09]); // BRA $; NOP
+    for (stop, ovf) in [(0xA582u32, false), (0xA5A2, true), (0xA502, false)] {
+        let mut h = Harness::new(&image, 0, Vec::new(), Options::default());
+        h.chip.reset(true);
+        h.chip.write(0xFFFFFEE3, 8, 0x30); // IPRA.WDTIP = 3
+        h.chip.write(0xFFFFFEE4, 8, 0x44); // VCRWDT.WITV
+        h.chip.write(0xFFFFFE80, 16, 0x5AFF);
+        h.chip.write(0xFFFFFE80, 16, 0xA522); // interval mode, TME, phi/128
+        h.chip.clock += 128;
+        h.chip.step(); // services the events due at 128
+        assert!(h.chip.read(0xFFFFFE80, 8) & 0x80 != 0);
+        h.chip.write(0xFFFFFE80, 16, stop);
+        assert_eq!(h.chip.read(0xFFFFFE80, 8) & 0x80 != 0, ovf);
+        assert_eq!(h.chip.onchip_request().0 != 0, ovf);
+    }
+}
+
+#[test]
 fn the_harness_stops_on_a_branch_to_itself() {
     let mut image = vec![0u8; 0x200];
     image[..8].copy_from_slice(&[0, 0, 1, 0, 0x06, 0, 0x80, 0]);
