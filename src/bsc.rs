@@ -142,7 +142,10 @@ pub const RTCNT: u32 = 0xFFFFFFF4;
 pub const RTCOR: u32 = 0xFFFFFFF8;
 
 pub const REGISTERS: [Register; 7] = [
-    reg(BCR1, "BCR1", 16, Some(0x03F0)),
+    // A0LW resets to 00, 3 waits (U25, provisional): HM 7.2.1's A0LW table and the
+    // appendix's BCR1 table mark 00 as the initial value; the bit diagram and table
+    // 7.2 give H'03F0 (A0LW = 11, 6 waits). Until 2026-12-19, H'03F0.
+    reg(BCR1, "BCR1", 16, Some(0x03C0)),
     reg(BCR2, "BCR2", 16, Some(0x00FC)),
     reg(WCR, "WCR", 16, Some(0xAAFF)),
     reg(MCR, "MCR", 16, Some(0x0000)),

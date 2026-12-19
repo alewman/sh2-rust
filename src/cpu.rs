@@ -354,7 +354,9 @@ fn onchip_map() -> [Option<ModuleId>; 512] {
     claim(0xFFFFFE91, 0xFFFFFE91, ModuleId::Power);
     claim(0xFFFFFE92, 0xFFFFFE92, ModuleId::Cache);
     claim(0xFFFFFEE0, 0xFFFFFEE5, ModuleId::Intc);
-    claim(0xFFFFFF00, 0xFFFFFF1F, ModuleId::Divu);
+    // H'FFFFFF20-3F repeat H'FFFFFF00-1F (U14, OBSERVED: Ymir 0.4.1 and Mednafen 1.32.1
+    // read DVSR at H'FFFFFF20 and DVDNTL at H'FFFFFF34; HM marks H'FFFFFF18-3F "—").
+    claim(0xFFFFFF00, 0xFFFFFF3F, ModuleId::Divu);
     claim(0xFFFFFF40, 0xFFFFFF79, ModuleId::Ubc);
     claim(0xFFFFFF80, 0xFFFFFFB3, ModuleId::Dmac);
     claim(0xFFFFFFE0, 0xFFFFFFFB, ModuleId::Bsc);

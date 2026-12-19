@@ -22,11 +22,19 @@
 //!   6 states, 3 of flag setting and 3 of division. DVDNTH holds the result at that
 //!   point; DVDNTL (and DVDNT) hold it too when OVFIE = 1, and otherwise H'7FFFFFFF for a
 //!   positive quotient or H'80000000 for a negative one.
-//! - HYPOTHESIS (provisional): what "the result after 6 cycles" is. Hitachi does not
-//!   publish the unit's algorithm. ``early_state`` models it as the first three steps of
-//!   the PM's own signed division routine (PM 6.19, example 4: a negative dividend
-//!   decremented, DIV0S, then ROTCL low / DIV1 per step). No closed box available here
-//!   models these values (docs/undocumented-behavior.md U12), and no hardware was run.
+//! - OBSERVED (provisional; Saturn decision 7-37, 2026-12-19): what "the result after 6
+//!   cycles" is. Hitachi does not publish the unit's algorithm. `early_state` is three
+//!   steps of non-restoring division (add or subtract the divisor, take a quotient bit, then
+//!   shift), the model that gives every value Ymir 0.4.1 and Mednafen 1.32.1 agree on in
+//!   saturn-python's `validation/divu_access.py` (24 overflowing divisions, OVFIE clear
+//!   and set; docs/undocumented-behavior.md U12). Until 2026-12-19 it was the first three
+//!   steps of the PM's own routine (PM 6.19, example 4), a HYPOTHESIS no source supported.
+//!   No hardware was run.
+//! - OBSERVED (U14, 2026-12-19): H'FFFFFF18 and H'FFFFFF1C (HM: "—") are two registers of
+//!   their own: every division's end writes the remainder and the quotient there as in
+//!   DVDNTH and DVDNTL, and a write stores without starting anything; H'FFFFFF20-3F repeat
+//!   H'FFFFFF00-1F (the board's on-chip map). Until 2026-12-19 they read DVDNTH and DVDNTL
+//!   and ignored writes.
 //! - HYPOTHESIS: the quotient's sign when the divisor is 0 is the dividend's (a divisor
 //!   of 0 counts as positive, as DIV0S's M bit would take it); jgenesis ``d41e2d9``
 //!   (closed box) saturates the same way for every case tried (U13).
@@ -38,7 +46,6 @@
 //! ``i128`` here, so a quotient outside 64 bits (H'80000000_00000000 ÷ -1) is the same
 //! number the reference computes.
 
-use crate::arith::div1_step;
 use crate::bus::Bus;
 use crate::cpu::Sh7604;
 use crate::intc::Intc;
@@ -47,7 +54,6 @@ use crate::module::{reg, value_of, ModuleState, Register};
 pub const DIVIDE_STATES: i64 = 39; // HM 10.1.1, 10.3.1
 pub const OVERFLOW_STATES: i64 = 6; // HM 10.3.3: "3 to set flags, 3 of division"
 const M32: u64 = 0xFFFF_FFFF;
-const M64: u128 = (1u128 << 64) - 1;
 
 pub const REGISTERS: [Register; 6] = [
     reg(0xFFFFFF00, "DVSR", 32, None),
@@ -75,29 +81,31 @@ fn trunc_div(a: i128, b: i128) -> (i128, i128) {
     (q, a - q * b)
 }
 
+/// A value in a state by name, or `fallback` when absent (the reference's `values.get`).
+fn value_or(values: &ModuleState, name: &str, fallback: i64) -> i64 {
+    values.iter().find(|(key, _)| *key == name).map(|(_, value)| *value).unwrap_or(fallback)
+}
+
 /// DVDNTH and DVDNTL after an overflowing division's three division states.
 ///
-/// HYPOTHESIS (see the module docstring): the unit runs the PM 6.19 example-4 routine.
-/// A negative dividend is decremented (that routine's one's-complement step), DIV0S
-/// takes Q from the dividend's sign and M from the divisor's, then each step rotates
-/// the next dividend bit out of the low word (ROTCL) into a DIV1 on the high word.
+/// OBSERVED (see the module docstring): non-restoring division on the 32-bit partial
+/// remainder, which starts as DVDNTH. Each step subtracts the divisor when the last
+/// result had the divisor's sign (for the first step: when DVDNTH has it; 0 counts as
+/// positive) and adds it otherwise; the quotient bit is 1 when the result has the
+/// divisor's sign; then the remainder shifts left taking DVDNTL's top bit, and DVDNTL
+/// shifts left taking the quotient bit.
 pub fn early_state(high: u32, low: u32, divisor: u32, steps: u32) -> (u32, u32) {
+    let negative = divisor >> 31;
+    let d = signed(divisor as u128, 32);
     let (mut high, mut low) = (high, low);
-    if high >> 31 != 0 {
-        let dividend = ((((high as u128) << 32) | low as u128).wrapping_sub(1)) & M64;
-        high = (dividend >> 32) as u32;
-        low = (dividend as u64 & M32) as u32;
-    }
-    let (mut q, m) = (high >> 31, divisor >> 31);
-    let mut t = q ^ m; // DIV0S
+    let mut subtract = (high >> 31) == negative;
     for _ in 0..steps {
-        let carried = low >> 31;
-        low = (low << 1) | t; // ROTCL low
-        t = carried;
-        let (h, nq, nt) = div1_step(high, divisor, t, q, m, false);
-        high = h;
-        q = nq;
-        t = nt;
+        let r =
+            ((if subtract { signed(high as u128, 32) - d } else { signed(high as u128, 32) + d }) & M32 as i128) as u32;
+        let q = u32::from(r >> 31 == negative);
+        high = (r << 1) | (low >> 31);
+        low = (low << 1) | q;
+        subtract = q != 0;
     }
     (high, low)
 }
@@ -109,6 +117,9 @@ pub struct Divu {
     pub dvdnth: u32,
     pub dvdntl: u32,
     pub vcrdiv: u32,
+    /// The words at H'FFFFFF18 and H'FFFFFF1C (U14).
+    pub at18: u32,
+    pub at1c: u32,
     pub dvcr: u32,
     /// The clock at which the running division ends (no division: in the past).
     pub busy_until: i64,
@@ -142,6 +153,8 @@ impl Divu {
             ("DVDNTH", self.dvdnth as i64),
             ("DVDNTL", self.dvdntl as i64),
             ("busy_until", self.busy_until),
+            ("AT18", self.at18 as i64),
+            ("AT1C", self.at1c as i64),
         ]
     }
 
@@ -153,6 +166,9 @@ impl Divu {
         self.dvdnth = value_of(values, "DVDNTH") as u32;
         self.dvdntl = value_of(values, "DVDNTL") as u32;
         self.busy_until = value_of(values, "busy_until");
+        // States written before 2026-12-19 have no H'18/H'1C words: as the results then.
+        self.at18 = value_or(values, "AT18", self.dvdnth as i64) as u32;
+        self.at1c = value_or(values, "AT1C", self.dvdntl as i64) as u32;
     }
 }
 
@@ -166,8 +182,10 @@ impl<B: Bus> Sh7604<B> {
             0x04 => divu.dvdnt,
             0x08 => divu.dvcr,
             0x0C => divu.vcrdiv,
-            0x10 | 0x18 => divu.dvdnth,
-            0x14 | 0x1C => divu.dvdntl,
+            0x10 => divu.dvdnth,
+            0x14 => divu.dvdntl,
+            0x18 => divu.at18,
+            0x1C => divu.at1c,
             _ => 0,
         }
     }
@@ -191,6 +209,11 @@ impl<B: Bus> Sh7604<B> {
         } else if offset == 0x14 {
             self.divu.dvdntl = (self.divu.dvdntl & !mask) | value;
             self.divu_divide_64();
+        } else if offset == 0x18 {
+            // stored; nothing starts (U14, OBSERVED)
+            self.divu.at18 = (self.divu.at18 & !mask) | value;
+        } else if offset == 0x1C {
+            self.divu.at1c = (self.divu.at1c & !mask) | value;
         }
     }
 
@@ -231,9 +254,13 @@ impl<B: Bus> Sh7604<B> {
         };
         if !overflow {
             self.divu.busy_until = self.clock + DIVIDE_STATES;
-            self.divu.dvdnth = (remainder & M32 as i128) as u32;
-            self.divu.dvdntl = (quotient & M32 as i128) as u32;
-            self.divu.dvdnt = self.divu.dvdntl;
+            let rem = (remainder & M32 as i128) as u32;
+            let quot = (quotient & M32 as i128) as u32;
+            self.divu.dvdnth = rem;
+            self.divu.at18 = rem;
+            self.divu.dvdnt = quot;
+            self.divu.dvdntl = quot;
+            self.divu.at1c = quot;
             return;
         }
         let (dvdnth, partial_low) = early_state(high, low, self.divu.dvsr, 3);
@@ -246,6 +273,8 @@ impl<B: Bus> Sh7604<B> {
             self.divu.dvdntl = if (dividend < 0) != (divisor < 0) { 0x8000_0000 } else { 0x7FFF_FFFF };
         }
         self.divu.dvdnt = self.divu.dvdntl;
+        self.divu.at1c = self.divu.dvdntl;
+        self.divu.at18 = self.divu.dvdnth;
         self.divu_overflow();
     }
 }
