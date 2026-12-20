@@ -8,12 +8,12 @@
 A Rust **Hitachi SH7604 (SH-2)** core, the CPU of the 32X and the Saturn with its
 on-chip cache, BSC (ordinary and synchronous DRAM, refresh, the write buffer), INTC,
 DMAC, DIVU, FRT, WDT, SCI, UBC and power-down, transcribed module for module from
-[sh2-python](https://github.com/alewman/sh2-python) at `ad6955c` (a 16-byte DMAC count
-ends at TCR 0 inside the unit, and standby initializes the FRT, SCI and DMAC control,
-2026-12-19; before it `f3283c3`'s BCR1.A0LW 00 reset, the DIVU's early state and
-H'18-3F words, `5eca310`'s WTCSR write with TME off clearing OVF, `bd8fad8`'s BSC
-internal carrying `refresh_at`, 2026-12-17, and `1e10645`) and proven equivalent to it:
-every bus cycle
+[sh2-python](https://github.com/alewman/sh2-python) at `19249d5` (a word at CCR reads
+it in both bytes and writes its lower byte, 2026-12-19; before it `ad6955c`'s 16-byte
+DMAC count ending at TCR 0 inside the unit and standby initializing the FRT, SCI and
+DMAC control, `f3283c3`'s BCR1.A0LW 00 reset, the DIVU's early state and H'18-3F words,
+`5eca310`'s WTCSR write with TME off clearing OVF, `bd8fad8`'s BSC internal carrying
+`refresh_at`, 2026-12-17, and `1e10645`) and proven equivalent to it: every bus cycle
 (address, value, direction, width, kind, the state it starts on), every step's states,
 registers and state, and every pipeline-scheduler event identical. Tier `x-rust` of the
 charter: "matches the Python" is what this repository proves. How well the Python
@@ -91,7 +91,7 @@ by a board (sega32x's coarse profile), not a hardware claim.
 | 4 | the write buffer, the CCR purge, 32xspd's loop, 160 DN loops and the purge values; the FRT's input capture on FTI (S1: the reference's tests as operations, ICI programs) | 168 + 36 scenarios identical |
 | 5 | seeded fuzz (every form, every module, SDRAM and refresh, DMA, interrupts, resets, save states) and 43 edge scenarios | 80 fuzz + 20 fresh-chip fuzz + 64 edge scenarios identical (DMA address errors among them) |
 | 3i | the families of rungs 3, 4 (with S1) and 5 at the instruction level; seed 2's fuzz and fresh-chip families also without refresh | 696 scenarios identical |
-| 6 | 144 seeded one-line faults across every file of src/ (14 in the instruction level and the refresh flag, 19 in S1) | 139 of 139 counted caught at `98b0ee4` (sh2-python `ad6955c`, 2026-12-20; also at `5b630a1`, `2c220eb` and `eaab32e`); 5 equivalent noted |
+| 6 | 144 seeded one-line faults across every file of src/ (14 in the instruction level and the refresh flag, 19 in S1) | 139 of 139 counted caught at `83789b0` (sh2-python `19249d5`, 2026-12-20; also at `98b0ee4`, `5b630a1`, `2c220eb` and `eaab32e`); 5 equivalent noted |
 
 ## Speed (one core, this transcription, not optimised)
 

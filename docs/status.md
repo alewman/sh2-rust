@@ -1,6 +1,43 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## The repin to sh2-python `19249d5` (2026-12-19): a word at CCR reads it in both bytes and writes its lower byte
+
+**The pin is sh2-python `19249d5ad5c47e3dd36e259c685a5151afe6db72`** (`scripts/env.sh`).
+`ad6955c..19249d5` carries sh2-python's U16 (decision 7-44): at the cache control
+register CCR (H'FFFFFE92, an 8-bit register), a word read gives CCR in both bytes, a byte
+read at H'FFFFFE93 gives CCR, a word write at FE92 writes its lower byte to CCR and its
+upper byte nowhere (CP there purges nothing), and a byte write at FE93 writes nothing
+(DOC: HM table 4.6 allows word access to H'FFFFFE00-H'FFFFFEFF and does not say what it
+does at a byte register; OBSERVED: Ymir 0.4.3 without and with its SH-2 cache, and
+Mednafen 1.32.1 agree on every word of `validation/ccr_word.py`; provisional, Saturn
+decision 7-44; *Lunacy* and *Torico* purge with `MOV.W @Rn,R0; OR #10h,R0; MOV.W R0,@Rn`;
+the other byte registers keep two byte accesses). Transcribed line for line in `83789b0`:
+- `src/cache.rs`: `cache_module_read` (a word returns CCR in both bytes), `cache_module_write`
+  (a word writes its lower byte, a byte at FE93 writes nothing), `cache_read8` returns
+  CCR (the claim covers FE92 and FE93).
+- `src/cpu.rs`: the on-chip map claims H'FFFFFE92-H'FFFFFE93 for `ModuleId::Cache`;
+  `module_read` and `module_write` dispatch the Cache module to those two methods.
+- `tests/rung0.rs`: `a_word_at_ccr_reads_it_twice_and_writes_its_lower_byte`.
+
+Gate, 2026-12-20 (PyPy 3.11 as the reference interpreter; job-budget slot 0, 8 GiB
+cgroup cap, `--ulimit-v-kb 12582912`; 02:06:10-02:22:51 UTC, 1001 s, load ~9):
+
+- `FAULTS=1 JOBS=1 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo test
+  passed; rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and lockstep identical;
+  rung 2 skipped (no MAME traces on this PC); rung 3 268 of 268; rung 4 204 of 204;
+  rung 5 114 of 114 and 50 of 50; rung 3i 696 of 696; rung 6 **139 of 139 counted faults
+  caught** (144 listed; equivalents 101, 104 and 130; first catches cargo test 28, rung 0
+  7, rung 1 20, rung 3 15, rung 4 15, rung 5 42, rung 3i 12); **ladder passed**. As at
+  7-42, fault 34 ("a sleeping CPU idles a whole event's states") ran away on rung 3's
+  lockstep on `external/scenarios/pipeline/figure-7.87-drawn.json` and its batch was
+  stopped at lockstep.py's 4-minute limit (caught by rung 3); fault 117 ("the last access
+  is left open at retire", instruction.rs) hung cargo test's rung3i test binary, stopped
+  by hand at 219 s (the clean binary runs in seconds; the script's own limit is 3,600 s)
+  and counted caught by cargo test.
+  Speed reported (load ~9.1): native best wall 65.8 / 59.4 / 55.8 / 63.7 M instructions/s
+  (off / on cache / 32X off / 32X on); wasm under Node 22.19.0 35.9 / 35.9 M (off / on).
+
 ## The repin to sh2-python `ad6955c` (2026-12-19): a 16-byte DMAC count ends at TCR 0, standby initializes the FRT, SCI and DMAC control
 
 **The pin is sh2-python `ad6955c778063ffb7f302b534d0aa800019b4b2d`** (`scripts/env.sh`).
