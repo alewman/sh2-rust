@@ -1,6 +1,54 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+## The repin to sh2-python `ad6955c` (2026-12-19): a 16-byte DMAC count ends at TCR 0, standby initializes the FRT, SCI and DMAC control
+
+**The pin is sh2-python `ad6955c778063ffb7f302b534d0aa800019b4b2d`** (`scripts/env.sh`).
+`f3283c3..ad6955c` carries sh2-python's U25 (decision 7-42, sh2-python `98c9002`): a
+16-byte DMAC transfer's count is taken 1 off TCR per long word written and the transfer
+ends when TCR reaches 0 inside the unit, the rest of the unit unwritten (DOC: HM figure
+9.2's "TCR - 1" and "TCR = 0?" after each transfer; OBSERVED on Ymir 0.4.3 and Mednafen
+1.32.1 where they agree — CHCR, TCR, SAR — and they split on the last unit's writes,
+Mednafen and the figure taken; provisional, Saturn decision 7-42; Blazing Heroes's TCR
+49Eh), and U18 (decision 7-43, sh2-python `ad6955c`): SLEEP with SBYCR.SBY = 1 enters
+standby, which initializes the FRT and the SCI whole, the DMAC's CHCR0, CHCR1 and DMAOR,
+WTCSR bits 7-5 and RSTCSR, and keeps the rest (DOC: HM 14.4.1, table 14.3; OBSERVED on
+both detectors, Saturn decision 7-43; Battle Stations's clock change). Transcribed line
+for line in `98b0ee4`:
+- `src/dmac.rs`: the 16-byte unit (`dmac_transfer`): SAR +16 when the unit is read, each
+  long word written takes 1 off TCR and steps DAR +4 (DM = 1) or -4 (DM = 2), and the
+  transfer breaks when TCR reaches 0; `Dmac::standby()` clears CHCR0, CHCR1, DMAOR, the
+  TE and AE-NMI reads, active and wants.
+- `src/frt.rs` `Frt::standby(clock)` (reset, keeping the FTOA/FTOB levels), `src/sci.rs`
+  `Sci::standby()` (reset), `src/wdt.rs` `Wdt::standby()` (WTCSR bits 7-5 and RSTCSR
+  1Fh cleared, CKS and WTCNT kept).
+- `src/core.rs` `enter_standby()` (FRT caught up then reset, SCI reset, DMAC control
+  cleared, WDT caught up then cleared, INTC update, reschedule), called at the end of
+  the step that ran SLEEP with SBY = 1, in `src/core.rs`'s pipeline step and in
+  `src/instruction.rs`'s instruction level.
+- `tests/rung0.rs`: the 16-byte case ending inside the unit, and the standby tests;
+  `scripts/seeded_faults.py`: the two DMA anchors moved to the new lines.
+
+Gate, 2026-12-20 (PyPy 3.11 as the reference interpreter; job-budget slot 0, 8 GiB
+cgroup cap, `--ulimit-v-kb 12582912`; 01:49:35-02:06:02 UTC, 987 s, load ~8.5):
+
+- `FAULTS=1 JOBS=1 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo test
+  passed; rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and lockstep identical;
+  rung 2 skipped (no MAME traces on this PC); rung 3 268 of 268; rung 4 204 of 204;
+  rung 5 114 of 114 and 50 of 50; rung 3i 696 of 696; rung 6 **139 of 139 counted faults
+  caught** (144 listed; the three equivalent lines kept in the log's last four are 101,
+  104, 130; first catches cargo test 28, rung 0 7, rung 1 20, rung 3 15, rung 4 15, rung
+  5 42, rung 3i 12); **ladder passed**. Fault 34 ("a sleeping CPU idles a whole event's
+  states") ran away on rung 3's lockstep on `external/scenarios/pipeline/figure-7.87-drawn.json`
+  and its batch was stopped at lockstep.py's 4-minute limit (counted caught by rung 3;
+  the 7-36 gate did not record a hang there). Fault 117 ("the last access is left open at
+  retire", instruction.rs) hung cargo test's rung3i test binary; its process was stopped
+  by hand at 247 s (the clean binary runs in seconds; the script's own per-command limit
+  is 3,600 s) and counted caught by cargo test, as the 2026-12-19 07:39 gate recorded
+  for the same fault at 202 s.
+  Speed reported (load ~8.5): native best wall 62.0 / 66.4 / 55.5 / 65.3 M instructions/s
+  (off / on cache / 32X off / 32X on); wasm under Node 22.19.0 36.0 / 38.7 M (off / on).
+
 ## The repin to sh2-python `f3283c3` (2026-12-19): BCR1.A0LW 00 reset, DIVU early state and H'18-3F words
 
 **The pin is sh2-python `f3283c388e9be507ed88005bba8858108a340a1e`** (`scripts/env.sh`).
