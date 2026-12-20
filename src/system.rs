@@ -194,7 +194,8 @@ impl<B: Bus> Sh7604<B> {
 
     /// SLEEP -- enter sleep (or standby) until an interrupt or reset (PM 6.59; HM 14.3).
     ///
-    /// The saved PC of the interrupt that ends it is the instruction after SLEEP.
+    /// The saved PC of the interrupt that ends it is the instruction after SLEEP. With
+    /// SBYCR.SBY = 1 the step that ran it enters standby (``enter_standby``).
     pub(crate) fn op_sleep(&mut self, _op: u32) {
         self.sleeping = true;
     }

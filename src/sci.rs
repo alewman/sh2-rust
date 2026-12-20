@@ -64,6 +64,11 @@ impl Sci {
         self.ssr_read = 0;
     }
 
+    /// Standby mode: "all registers" initialized (DOC: HM table 14.3, 13.2).
+    pub fn standby(&mut self) {
+        self.reset();
+    }
+
     pub fn requests(&self, intc: &Intc, out: &mut Vec<(u32, u32)>) {
         let level = intc.level("sci");
         if level == 0 {

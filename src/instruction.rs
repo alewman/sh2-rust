@@ -160,6 +160,9 @@ impl<B: Bus> Sh7604<B> {
             }
             self.retire_instruction(states, t0);
             self.no_interrupt = tables.blocks[op as usize] != 0;
+            if self.sleeping && self.power.sbycr & 0x80 != 0 {
+                self.enter_standby(); // as the pipeline level (core.rs)
+            }
         } else {
             // The delay slot (HM 4.6.1: no interrupt or address error between it and its
             // branch).

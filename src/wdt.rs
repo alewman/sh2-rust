@@ -54,6 +54,15 @@ impl Wdt {
         self.clock = clock;
     }
 
+    /// Standby mode: WTCSR bits 7-5 (OVF, WT/IT, TME) and RSTCSR initialized, WTCSR's
+    /// CKS2-0 and WTCNT kept (DOC: HM table 14.3, HM 12.2.2). The count after an NMI that
+    /// times the oscillator's settling (HM 12.3.3) is not modelled: the NMI is taken at
+    /// once.
+    pub fn standby(&mut self, _clock: i64) {
+        self.wtcsr &= 0x1F;
+        self.rstcsr = 0x1F;
+    }
+
     pub fn next_event(&self) -> i64 {
         if self.wtcsr & 0x20 == 0 {
             return NEVER;

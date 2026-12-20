@@ -106,9 +106,9 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("the last source at a level wins", "intc.rs", "            if level > best_level {", "            if level >= best_level {"),
     ("a VCR keeps its top bit", "intc.rs", "    (0xFFFFFE62, 0x7F),\n    (0xFFFFFE63, 0x7F),", "    (0xFFFFFE62, 0xFF),\n    (0xFFFFFE63, 0x7F),"),
     ("TE clears without being read", "dmac.rs", "if merged & 2 == 0 && te_read[channel.number as usize] != 0 {", "if merged & 2 == 0 {"),
-    ("a 16-byte unit steps SAR by SM", "dmac.rs", "if unit == 16 || sm == 1 {", "if sm == 1 {"),
+    ("a 16-byte unit steps SAR by SM", "dmac.rs", "self.dmac.channels[number].sar = src.wrapping_add(16);", "self.dmac.channels[number].sar = if sm == 1 { src.wrapping_add(16) } else if sm == 2 { src.wrapping_sub(16) } else { src };"),
     ("a burst stops after one transfer", "dmac.rs", "if self.dmac.channels[number].chcr & 2 != 0 || burst == 0 || self.dmac.dmaor & 4 != 0 {", "if true {"),
-    ("TCR counts 16-byte units by one", "dmac.rs", "let step = if unit == 16 { 4 } else { 1 };", "let step = 1;"),
+    ("TCR counts 16-byte units by one", "dmac.rs", "                channel.tcr = channel.tcr.wrapping_sub(1) & 0xFFFFFF;", "                channel.tcr = channel.tcr.wrapping_sub(if i == 3 { 1 } else { 0 }) & 0xFFFFFF;"),
     # -- the reference's R1 and R2 fixes (sh2-python 8824075) --
     ("a burst runs on after a DMA address error", "dmac.rs", "|| burst == 0 || self.dmac.dmaor & 4 != 0 {", "|| burst == 0 {"),
     ("a DMA address error does not set AE", "dmac.rs", "            self.dmac.dmaor |= 4; // AE", "            self.dmac.dmaor |= 0; // AE"),

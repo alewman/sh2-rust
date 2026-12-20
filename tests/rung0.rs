@@ -8,7 +8,7 @@ use sh2::cpu::{tables, Mode};
 use sh2::decode::{decode_index, FORMS};
 use sh2::divu::early_state;
 use sh2::harness::Harness;
-use sh2::Options;
+use sh2::{Bus, BusContext, Options, Sh7604};
 
 /// sh2-python's `bare()`: a chip with the minimal harness, reset.
 fn bare(mode: Mode) -> Harness {
@@ -284,4 +284,147 @@ fn the_harness_stops_on_a_branch_to_itself() {
     let result = harness.run(10_000, None);
     assert_eq!(result.reason, "branch-to-self");
     assert_eq!(result.r0, 42);
+}
+
+/// tests/test_state.py `_dma_chip`: a bus that logs every write and answers the DMA
+/// address error's vector (vector 10 at VBR = 0).
+struct DmaBus {
+    log: Vec<(u32, u32, u32, u32)>, // address, width, value, kind
+}
+
+impl Bus for DmaBus {
+    fn read(&mut self, address: u32, _width: u32, _kind: u32, _cx: &mut BusContext) -> u32 {
+        if address == 0x28 {
+            0x06000400
+        } else {
+            0
+        }
+    }
+    fn write(&mut self, address: u32, width: u32, value: u32, kind: u32, _cx: &mut BusContext) {
+        self.log.push((address, width, value, kind));
+    }
+}
+
+fn dma_chip(sar: u32, dar: u32, tcr: u32, chcr: u32) -> Sh7604<DmaBus> {
+    let mut chip = Sh7604::new(DmaBus { log: Vec::new() }, Options::default());
+    chip.pc = 0x06000000;
+    chip.r[15] = 0x06008000;
+    chip.write(0xFFFFFF80, 32, sar); // SAR0
+    chip.write(0xFFFFFF84, 32, dar); // DAR0
+    chip.write(0xFFFFFF88, 32, tcr); // TCR0
+    chip.write(0xFFFFFF8C, 32, chcr); // CHCR0
+    chip.write(0xFFFFFFB0, 32, 1); // DMAOR: DME
+    chip
+}
+
+#[test]
+fn a_16_byte_count_not_a_multiple_of_4_ends_inside_the_unit() {
+    // U25 (Saturn decision 7-42, provisional): each long word of a 16-byte unit takes 1
+    // off TCR and the transfer ends at 0, the rest of the unit unwritten (HM figure 9.2;
+    // Mednafen 1.32.1, with Ymir 0.4.3 writing the whole unit: a split). SAR steps 16 a
+    // unit read, DAR 4 a long word written. Fails on the rule before (4 a unit, tested at
+    // the unit's end: a count of 1, 6 or 49Eh steps over 0 and runs on).
+    for (tcr, units, written) in [(4u32, 1u32, 4u32), (8, 2, 8), (1, 1, 1), (6, 2, 6), (0x49E, 296, 0x49E)] {
+        let mut chip = dma_chip(0x06010000, 0x06020000, tcr, 0x5E11); // burst, 16-byte, +/+
+        chip.step();
+        let channel = &chip.dmac.channels[0];
+        assert!(channel.tcr == 0 && channel.chcr & 2 != 0);
+        assert_eq!(channel.sar, 0x06010000 + 16 * units);
+        assert_eq!(channel.dar, 0x06020000 + 4 * written);
+        let got: Vec<u32> = chip.bus.log.iter().map(|e| e.0).filter(|&a| a >= 0x06020000).collect();
+        let expected: Vec<u32> = (0..written).map(|i| 0x06020000 + 4 * i).collect();
+        assert_eq!(got, expected);
+    }
+}
+
+/// tests/conftest.py `make`: reset vectors at `words` loaded at 0x06000000, then reset.
+fn make_words(words: &[u16]) -> Harness {
+    let image: Vec<u8> = [0x06000000u32.to_be_bytes(), 0x06008000u32.to_be_bytes()].concat();
+    let mut h = Harness::new(&image, 0, Vec::new(), Options::default());
+    let code: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+    h.load(0x06000000, &code);
+    h.chip.reset(true);
+    h
+}
+
+const STANDBY_TIER: u32 = 0xFFFFFE10;
+const STANDBY_FTCSR: u32 = 0xFFFFFE11;
+const STANDBY_TCR: u32 = 0xFFFFFE16;
+const STANDBY_TOCR: u32 = 0xFFFFFE17;
+const STANDBY_SBYCR: u32 = 0xFFFFFE91;
+const STANDBY_IPRB: u32 = 0xFFFFFE60;
+const STANDBY_VCRC: u32 = 0xFFFFFE66;
+const STANDBY_SAR0: u32 = 0xFFFFFF80;
+const STANDBY_CHCR0: u32 = 0xFFFFFF8C;
+const STANDBY_DRCR0: u32 = 0xFFFFFE71;
+const STANDBY_DMAOR: u32 = 0xFFFFFFB0;
+const STANDBY_WTCSR: u32 = 0xFFFFFE80;
+const STANDBY_SMR: u32 = 0xFFFFFE00;
+const STANDBY_BRR: u32 = 0xFFFFFE01;
+
+/// tests/test_standby.py `_prepared`: SLEEP, NOP, NOP with the modules set up and the
+/// FRT's ICF set from an FTI fall, then SLEEP with SBYCR = `sby`.
+fn standby_prepared(sby: u32) -> Harness {
+    let mut h = make_words(&[0x001B, 0x0009, 0x0009]);
+    let chip = &mut h.chip;
+    chip.sr = 0xF0; // every interrupt but NMI masked
+    chip.set_fti(1, Some(0));
+    chip.set_fti(0, Some(8)); // a fall: ICF (HM 11.2.4)
+    chip.clock = 40;
+    assert!(chip.read(STANDBY_FTCSR, 8) & 0x80 != 0);
+    chip.write(STANDBY_TCR, 8, 0x01);
+    chip.write(STANDBY_TOCR, 8, 0xE3);
+    chip.write(STANDBY_SAR0, 32, 0x06001000);
+    chip.write(STANDBY_CHCR0, 32, 0x5E00); // DE = 0: no transfer
+    chip.write(STANDBY_DRCR0, 8, 2);
+    chip.write(STANDBY_DMAOR, 32, 8); // PR
+    chip.write(STANDBY_WTCSR, 16, 0xA563); // WT/IT 1, TME 1, CKS 3
+    chip.write(STANDBY_SMR, 8, 0x30);
+    chip.write(STANDBY_BRR, 8, 0x10);
+    chip.write(STANDBY_SBYCR, 8, sby);
+    chip.step(); // SLEEP
+    assert!(chip.sleeping);
+    h
+}
+
+#[test]
+fn standby_initializes_the_frt_the_sci_and_dmac_control() {
+    // U18 (Saturn decision 7-43, provisional; DOC: HM 14.4.1, table 14.3).
+    let mut h = standby_prepared(0x80);
+    assert_eq!(h.chip.read(STANDBY_FTCSR, 8), 0); // ICF cleared
+    assert_eq!(h.chip.read(STANDBY_TIER, 8), 0x01);
+    assert_eq!(h.chip.read(STANDBY_TCR, 8), 0);
+    assert_eq!(h.chip.read(STANDBY_TOCR, 8), 0xE0);
+    assert_eq!(h.chip.read(STANDBY_CHCR0, 32), 0);
+    assert_eq!(h.chip.read(STANDBY_DMAOR, 32), 0);
+    assert_eq!(h.chip.read(STANDBY_SAR0, 32), 0x06001000); // kept
+    assert_eq!(h.chip.read(STANDBY_DRCR0, 8), 2); // kept
+    let wtcsr = h.chip.read(STANDBY_WTCSR, 8);
+    assert!(wtcsr & 0xE0 == 0 && wtcsr & 7 == 3);
+    assert_eq!(h.chip.read(STANDBY_SMR, 8), 0);
+    assert_eq!(h.chip.read(STANDBY_BRR, 8), 0xFF);
+    assert_eq!(h.chip.read(STANDBY_SBYCR, 8), 0x80); // kept
+}
+
+#[test]
+fn sleep_mode_keeps_them() {
+    let mut h = standby_prepared(0x00);
+    assert!(h.chip.read(STANDBY_FTCSR, 8) & 0x80 != 0);
+    assert_eq!(h.chip.read(STANDBY_TCR, 8), 1);
+    assert_eq!(h.chip.read(STANDBY_TOCR, 8), 0xE3);
+    assert_eq!(h.chip.read(STANDBY_CHCR0, 32), 0x5E00);
+    assert_eq!(h.chip.read(STANDBY_DMAOR, 32), 8);
+    assert_eq!(h.chip.read(STANDBY_SMR, 8), 0x30);
+}
+
+#[test]
+fn no_input_capture_interrupt_after_standby() {
+    // The boot ROM's order: standby, then ICIE with the FRT at level 15 (OBSERVED, a trace
+    // of the board on Battle Stations): no ICI is pending, the ICF having been cleared.
+    let mut h = standby_prepared(0x80);
+    h.chip.write(STANDBY_IPRB, 16, 0x0F00);
+    h.chip.write(STANDBY_VCRC, 16, 0x6400);
+    h.chip.write(STANDBY_TIER, 8, 0x81);
+    h.chip.sr = 0;
+    assert_eq!(h.chip.onchip_request().0, 0);
 }

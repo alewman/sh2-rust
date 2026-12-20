@@ -90,6 +90,19 @@ impl Dmac {
         self.active = false;
     }
 
+    /// Standby mode: CHCR0, CHCR1 and DMAOR initialized, every other register kept (DOC:
+    /// HM table 14.3; DRCR is kept, HM 9.2.6; VCRDMA's vector bits are "undefined upon
+    /// reset and in standby mode", HM 9.2.5: kept here).
+    pub fn standby(&mut self) {
+        for channel in self.channels.iter_mut() {
+            channel.chcr = 0;
+        }
+        self.dmaor = 0;
+        self.te_read = [0, 0];
+        self.ae_nmif_read = 0;
+        self.active = false;
+    }
+
     pub fn enabled(&self, channel: &Channel) -> bool {
         // DE, DME, and none of TE, NMIF, AE (HM 9.3.1).
         channel.chcr & 1 != 0 && channel.chcr & 2 == 0 && self.dmaor & 7 == 1
@@ -311,11 +324,40 @@ impl<B: Bus> Sh7604<B> {
         let width = if unit == 16 { 32 } else { unit * 8 };
         let read_fault = Self::dma_address_fault(src, width);
         let write_fault = Self::dma_address_fault(dst, width);
+        let (sm, dm) = ((chcr >> 12) & 3, (chcr >> 14) & 3);
+        // SM/DM: 00 fixed, 01 increment, 10 decrement (HM 9.2.4); "for a 16-byte
+        // transfer, the [source] address is incremented by +16 regardless of the SM1
+        // and SM0 values".
         if unit == 16 {
+            // TCR counts long words; "for 16-byte transfers, set the count to 4 times the
+            // number of transfers" (HM 9.2.3). Each of the unit's four writes takes 1 off
+            // TCR and steps DAR by 4, and the transfer ends when TCR reaches 0, the rest
+            // of the unit unwritten (decision 7-42 below); 0 means 2^24.
             let words = if read_fault { vec![0, 0, 0, 0] } else { self.dma_read_unit(src, kind) };
-            if !write_fault {
-                for (i, word) in words.iter().enumerate() {
+            self.dmac.channels[number].sar = src.wrapping_add(16);
+            for (i, word) in words.iter().enumerate() {
+                if !write_fault {
                     self.dma_write(dst.wrapping_add(4 * i as u32), 32, *word, kind);
+                }
+                let channel = &mut self.dmac.channels[number];
+                if dm == 1 {
+                    channel.dar = channel.dar.wrapping_add(4);
+                } else if dm == 2 {
+                    channel.dar = channel.dar.wrapping_sub(4);
+                }
+                channel.tcr = channel.tcr.wrapping_sub(1) & 0xFFFFFF;
+                // Saturn decision 7-42 (provisional; U25): a count that is not a multiple
+                // of 4 ends inside the unit. DOC: HM figure 9.2 takes "TCR - 1 -> TCR"
+                // and tests "TCR = 0?" after each transfer, a 16-byte transfer in
+                // progress running on only while TCR is not 0. OBSERVED: Ymir 0.4.3 and
+                // Mednafen 1.32.1 both end such a count with TCR 0, TE set and SAR past
+                // the last unit read (saturn-python validation/dmac_tcr16.py); Mednafen
+                // writes the count's long words only (DAR + 4 each), Ymir the whole last
+                // unit (a split; the figure and Mednafen taken). Until 2026-12-19 TCR
+                // took 4 a unit and was tested at its end, so such a count stepped over 0
+                // and ran on for 2^24 (Blazing Heroes cleared all of work RAM-H).
+                if channel.tcr == 0 {
+                    break;
                 }
             }
         } else {
@@ -323,26 +365,21 @@ impl<B: Bus> Sh7604<B> {
             if !write_fault {
                 self.dma_write(dst, width, value, kind);
             }
+            let channel = &mut self.dmac.channels[number];
+            if sm == 1 {
+                channel.sar = src.wrapping_add(unit);
+            } else if sm == 2 {
+                channel.sar = src.wrapping_sub(unit);
+            }
+            if dm == 1 {
+                channel.dar = dst.wrapping_add(unit);
+            } else if dm == 2 {
+                channel.dar = dst.wrapping_sub(unit);
+            }
+            // TCR counts transfers (HM 9.2.3); 0 means 2^24.
+            channel.tcr = channel.tcr.wrapping_sub(1) & 0xFFFFFF;
         }
-        let (sm, dm) = ((chcr >> 12) & 3, (chcr >> 14) & 3);
         let channel = &mut self.dmac.channels[number];
-        // SM/DM: 00 fixed, 01 increment, 10 decrement (HM 9.2.4); "for a 16-byte
-        // transfer, the [source] address is incremented by +16 regardless of the SM1
-        // and SM0 values".
-        if unit == 16 || sm == 1 {
-            channel.sar = src.wrapping_add(unit);
-        } else if sm == 2 {
-            channel.sar = src.wrapping_sub(unit);
-        }
-        if dm == 1 {
-            channel.dar = dst.wrapping_add(unit);
-        } else if dm == 2 {
-            channel.dar = dst.wrapping_sub(unit);
-        }
-        // TCR counts transfers; "for 16-byte transfers, set the count to 4 times the
-        // number of transfers" (HM 9.2.3); 0 means 2^24.
-        let step = if unit == 16 { 4 } else { 1 };
-        channel.tcr = channel.tcr.wrapping_sub(step) & 0xFFFFFF;
         if channel.tcr == 0 {
             channel.chcr |= 2; // TE: also after a faulting final transfer (HM 9.3.8)
         }

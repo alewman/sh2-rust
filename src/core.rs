@@ -164,6 +164,9 @@ impl<B: Bus> Sh7604<B> {
             self.dispatch(tables.handler[op as usize], op);
             self.retire(plan, pc as i64 + 2);
             self.no_interrupt = tables.blocks[op as usize] != 0;
+            if self.sleeping && self.power.sbycr & 0x80 != 0 {
+                self.enter_standby();
+            }
         } else {
             // The delay slot (HM 4.6.1: no interrupt or address error between it and
             // its branch).
@@ -196,6 +199,26 @@ impl<B: Bus> Sh7604<B> {
         if self.bsc.refresh_at <= clock {
             self.refresh_idle();
         }
+        self.reschedule();
+    }
+
+    /// SLEEP with SBYCR.SBY = 1: standby, which initializes some on-chip modules (DOC:
+    /// HM 14.4.1, table 14.3): the FRT and the SCI whole, the DMAC's CHCR0, CHCR1 and
+    /// DMAOR, WTCSR bits 7-5 and RSTCSR (U18; Saturn decision 7-43, provisional). The
+    /// Saturn boot ROM's clock change routine enters standby and then enables the FRT's
+    /// input capture interrupt under its own vector table: an ICF set before (*Battle
+    /// Stations*: the slave's 01800000h writes) was taken for ever until the FRT was
+    /// initialized. Not modelled: that only an NMI or a reset ends standby (HM 14.4.2),
+    /// and the WDT's settling count before the NMI (HM 12.3.3).
+    pub(crate) fn enter_standby(&mut self) {
+        let clock = self.clock;
+        self.frt_run_until(clock);
+        self.frt.standby(clock);
+        self.sci.standby();
+        self.dmac.standby();
+        self.wdt_run_until(clock);
+        self.wdt.standby(clock);
+        self.intc_update();
         self.reschedule();
     }
 

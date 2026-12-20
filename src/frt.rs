@@ -147,6 +147,17 @@ impl Frt {
         self.captures.clear();
     }
 
+    /// Standby mode: "all registers" initialized (DOC: HM table 14.3; FTCSR "is
+    /// initialized to H'00 by a reset, in standby mode", HM 11.2.4). The FTOA and FTOB
+    /// pins keep their levels (DOC: HM 14.2.1, SBYCR.HIZ = 0 "Pin state retained in
+    /// standby mode"; HIZ = 1, high impedance, is not modelled).
+    pub fn standby(&mut self, clock: i64) {
+        let (ftoa, ftob) = (self.ftoa, self.ftob);
+        self.reset(clock);
+        self.ftoa = ftoa;
+        self.ftob = ftob;
+    }
+
     pub fn divider(&self) -> i64 {
         DIVIDERS[(self.tcr & 3) as usize]
     }
