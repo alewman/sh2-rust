@@ -428,3 +428,30 @@ fn no_input_capture_interrupt_after_standby() {
     h.chip.sr = 0;
     assert_eq!(h.chip.onchip_request().0, 0);
 }
+
+#[test]
+fn a_word_at_ccr_reads_it_twice_and_writes_its_lower_byte() {
+    // U16 (Saturn decision 7-44, provisional; OBSERVED: Ymir 0.4.3 and Mednafen 1.32.1,
+    // saturn-python validation/ccr_word.py): a word read gives CCR in both bytes, a byte
+    // read at FE93 gives CCR, a word write writes its lower byte, a byte write at FE93
+    // writes nothing; CP in the upper byte purges nothing.
+    let mut h = bare(Mode::Master);
+    let chip = &mut h.chip;
+    chip.write(0xFFFFFE92, 8, 0x41);
+    assert_eq!(chip.read(0xFFFFFE92, 16), 0x4141);
+    assert_eq!(chip.read(0xFFFFFE93, 8), 0x41);
+    chip.write(0xFFFFFE93, 8, 0x00); // a byte at FE93 writes nothing
+    assert_eq!(chip.read(0xFFFFFE92, 8), 0x41);
+    chip.write(0xFFFFFE92, 16, 0x0100);
+    assert_eq!(chip.read(0xFFFFFE92, 8), 0x00);
+    chip.write(0xFFFFFE92, 16, 0x0001);
+    assert_eq!(chip.read(0xFFFFFE92, 8), 0x01);
+    // CP in the upper byte purges nothing; the game's MOV.W / OR #10h / MOV.W purges.
+    chip.read(0x00005000, 32);
+    chip.write(0xFFFFFE92, 16, 0x1001);
+    assert!(chip.cache.lookup(0x00005000) >= 0);
+    let value = chip.read(0xFFFFFE92, 16);
+    chip.write(0xFFFFFE92, 16, value | 0x10);
+    assert!(chip.cache.lookup(0x00005000) < 0);
+    assert_eq!(chip.read(0xFFFFFE92, 8), 0x01);
+}

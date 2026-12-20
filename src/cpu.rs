@@ -352,7 +352,7 @@ fn onchip_map() -> [Option<ModuleId>; 512] {
     claim(0xFFFFFE71, 0xFFFFFE72, ModuleId::Dmac);
     claim(0xFFFFFE80, 0xFFFFFE83, ModuleId::Wdt);
     claim(0xFFFFFE91, 0xFFFFFE91, ModuleId::Power);
-    claim(0xFFFFFE92, 0xFFFFFE92, ModuleId::Cache);
+    claim(0xFFFFFE92, 0xFFFFFE93, ModuleId::Cache); // CCR answers a read at FE93 too (U16)
     claim(0xFFFFFEE0, 0xFFFFFEE5, ModuleId::Intc);
     // H'FFFFFF20-3F repeat H'FFFFFF00-1F (U14, OBSERVED: Ymir 0.4.1 and Mednafen 1.32.1
     // read DVSR at H'FFFFFF20 and DVDNTL at H'FFFFFF34; HM marks H'FFFFFF18-3F "—").
@@ -550,7 +550,7 @@ impl<B: Bus> Sh7604<B> {
     /// The module ``id``'s ``read(address, width)``.
     pub(crate) fn module_read(&mut self, id: ModuleId, address: u32, width: u32) -> u32 {
         match id {
-            ModuleId::Cache => split_read(address, width, |a| self.cache_read8(a)),
+            ModuleId::Cache => self.cache_module_read(address, width),
             ModuleId::Bsc => self.longword_read(id, address, width),
             ModuleId::Intc => split_read(address, width, |a| self.intc_read8(a)),
             ModuleId::Ubc => split_read(address, width, |a| self.ubc.read8(a)),
@@ -566,7 +566,7 @@ impl<B: Bus> Sh7604<B> {
     /// The module ``id``'s ``write(address, width, value)``.
     pub(crate) fn module_write(&mut self, id: ModuleId, address: u32, width: u32, value: u32) {
         match id {
-            ModuleId::Cache => split_write(address, width, value, |a, v| self.cache_write8(a, v)),
+            ModuleId::Cache => self.cache_module_write(address, width, value),
             ModuleId::Bsc => self.bsc_write(address, width, value),
             ModuleId::Intc => split_write(address, width, value, |a, v| self.intc_write8(a, v)),
             ModuleId::Ubc => split_write(address, width, value, |a, v| self.ubc.write8(a, v)),

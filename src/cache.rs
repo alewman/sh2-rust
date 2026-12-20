@@ -267,15 +267,32 @@ impl<B: Bus> Sh7604<B> {
         self.cache.write_ccr(0);
     }
 
-    pub(crate) fn cache_read8(&mut self, address: u32) -> u32 {
+    /// A word at H'FFFFFE92 reads CCR in both bytes (U16).
+    pub(crate) fn cache_module_read(&mut self, address: u32, width: u32) -> u32 {
+        if width == 16 {
+            let value = self.cache_read8(address);
+            (value << 8) | value
+        } else {
+            self.cache_read8(address)
+        }
+    }
+
+    /// A word at H'FFFFFE92 writes its lower byte to CCR, the upper byte nowhere; a byte
+    /// at H'FFFFFE93 writes nothing (U16).
+    pub(crate) fn cache_module_write(&mut self, address: u32, width: u32, value: u32) {
+        if width == 16 {
+            self.cache_write8(address, value & 0xFF);
+        } else {
+            self.cache_write8(address, value);
+        }
+    }
+
+    /// CCR at H'FFFFFE92 and, for a read, H'FFFFFE93 (U16).
+    pub(crate) fn cache_read8(&mut self, _address: u32) -> u32 {
         if self.ccr_at != 0 && self.clock >= self.ccr_at {
             self.settle_ccr();
         }
-        if address == 0xFFFFFE92 {
-            self.cache.ccr
-        } else {
-            0
-        }
+        self.cache.ccr
     }
 
     /// A CPU's CCR write: it waits behind a buffered external write (U9).
