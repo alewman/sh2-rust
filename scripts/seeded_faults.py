@@ -23,6 +23,7 @@ import argparse
 import os
 import queue
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -232,12 +233,18 @@ def apply(worker: Path, fault: tuple | None) -> None:
 
 
 def run(cmd: list, env: dict) -> bool:
-    """Whether ``cmd`` passes; one that runs away (an hour) fails, so it catches."""
+    """Whether ``cmd`` passes; one that runs away (an hour) fails, so it catches. ``cmd`` runs
+    in its own process group, and the whole group is killed at the limit: killing cargo alone
+    left its test binary spinning as an orphan (four found on 2026-12-21, up to 3.4 days old)."""
+    process = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               start_new_session=True)  # fmt: skip
     try:
-        result = subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3600)
+        code = process.wait(timeout=3600)
     except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
         return False
-    return result.returncode == 0
+    return code == 0
 
 
 def judge(worker: Path, label: str) -> str | None:
