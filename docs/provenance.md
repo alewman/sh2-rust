@@ -2,7 +2,7 @@
 # Provenance
 
 sh2-rust is MIT (LICENSE). Its one source is **sh2-python** at `9817fc8` (MIT, the
-same author): every file of `src/` transcribes the reference's file of the same
+same author; since carried by the same rule to `19249d5`, 2026-12-19, `scripts/env.sh`): every file of `src/` transcribes the reference's file of the same
 name (bus.py, _module.py, state.py, cpu.py, _core.py, pipeline.py, _decode.py, the
 seven instruction families, the ten on-chip modules, disasm.py, harness.py), keeping
 its comments and their evidence tags (DOC, OBSERVED, HYPOTHESIS, the HM/PM sections,

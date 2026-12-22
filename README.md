@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 # sh2-rust
 
-> **Lineage:** sh2-python → **sh2-rust** ·
+> **Lineage:** sh2-python → **sh2-rust** → sh2-rust-fast → sh2-rust-turbo ·
+> boards: saturn-rust, sega32x-rust ·
 > fixes start in sh2-python and flow down by merges ·
 > [family charter](https://github.com/alewman/emulator-lineage/blob/main/docs/charter.md)
 
