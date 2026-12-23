@@ -63,8 +63,7 @@ rung 6 has not been rerun with it. `d74371c` changed the README only.
 `board-context-v2`, `instruction-level`, `repin-9817fc8` and `s1-frt-capture` are ancestors of
 `main`. `board-context` reached `main` by cherry-pick and `rung6-2026-11-29` is one status commit
 beside it; neither is an ancestor (`git merge-base --is-ancestor`), and the log below says what
-each carried. Another session's `audit-2026-12-23` branch sits at the same commit as `main`.
-`docs-2026-12-22` is this documentation pass.
+each carried. This documentation pass (2026-12-22) is on `main`.
 
 ## Owed
 

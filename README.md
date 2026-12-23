@@ -124,7 +124,7 @@ must keep everything a game or player can observe. So a wrong behaviour found he
 here: it is reported to sh2-python with a way to reproduce it, fixed there, and carried down.
 This crate transcribes sh2-python commit `19249d5` (`scripts/env.sh`). saturn-rust builds on this
 crate at `83789b0`; sega32x-rust builds on an earlier revision (docs/status.md); sh2-rust-fast
-merges from this repository.
+merges from this repository. None of those three, nor sh2-rust-turbo, is public yet.
 
 ## More to read
 
