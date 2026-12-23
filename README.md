@@ -34,8 +34,7 @@ between two chips). Version 0.1.0, not on crates.io; depend on it by git revisio
 **Not known.** This repository adds no evidence about the real chip. Every check below compares
 it with sh2-python, so it is as right as the reference and no more; the reference's README says
 what that rests on (Hitachi's manuals, one CPS-3 board's measurements, one photograph of a 32X
-benchmark, and for several module rules the agreement of two other emulators). One check, the
-replay of four games' traces, has not been run since 2026-12-04, five reference changes ago.
+benchmark, and for several module rules the agreement of two other emulators).
 
 ## A short example
 
@@ -93,12 +92,11 @@ whole chip state must be identical. They do not show that either matches the chi
 | 1 | the reference's 16,600 single-instruction cases (their answers: two other emulators and the manuals) | 16,600 of 16,600 |
 | 2 | the reference's replay of MAME 0.285 traces of four 32X games, 129 million instructions | no unexplained difference, and the first 2,000,000 of each identical side by side |
 | 3, 4 | every pipeline figure of Hitachi's manual; the cache, write buffer and timer programs | 268 and 204 scenarios identical |
-| 5 | generated programs with random interrupts, DMA, resets and save states, and hand-written edge cases | 164 scenarios identical |
-| 3i | rungs 3 to 5 again at the coarser timing level | 696 scenarios identical |
-| 6 | 144 one-line faults put into the code on purpose, one at a time | 139 of 139 counted were caught; 5 change nothing visible |
+| 5 | generated programs with random interrupts, DMA, resets and save states, and hand-written edge cases | 165 scenarios identical |
+| 3i | rungs 3 to 5 again at the coarser timing level | 697 scenarios identical |
+| 6 | 145 one-line faults put into the code on purpose, one at a time | 140 of 140 counted were caught; 5 change nothing visible |
 
-All were last run in full on 2026-12-23 at commit `dbedcb1` (reference `19249d5`). One of the
-faults hangs instead of failing and is stopped by a time limit. [docs/status.md](docs/status.md) has every command and count.
+All were last run in full on 2026-12-23 (reference `19249d5`). Two of the faults hang instead of failing and are stopped by a time limit. [docs/status.md](docs/status.md) has every command and count.
 
 ```console
 cargo test --release      # 25 tests, needs nothing else

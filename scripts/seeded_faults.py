@@ -12,7 +12,9 @@ built there, and judged by the rungs in order of cost: cargo test, rung 0 (table
 rung 1 (corpus, natively and in lockstep), rung 3 (pipeline), rung 4 (DN, 32xspd, the
 write buffer), rung 5 (fuzz), rung 3i (the instruction level and the BSC without refresh),
 rung 2's prefix lockstep (MAME code). The first rung that
-fails catches it. The unbroken copy (fault 0) is judged first and must pass all of them.
+fails catches it. The unbroken copy (fault 0) is judged first and must pass all of them;
+its time on each rung sets that rung's limit for the faults (10 times, at least 60 s): a
+rung past its limit is stopped and catches, as a hang.
 The reference's traces must be in the cache already (scripts/ladder.sh fills it).
 Exit status 1 if the unbroken copy fails or any fault goes uncaught; 2 if a fault's text no
 longer occurs exactly once (checked before anything runs) or a worker stopped and left faults
@@ -29,6 +31,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,6 +196,7 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("the FTI level is not in the state", "frt.rs", "        self.fti = if values.len() > 2 { values[2] as u32 } else { 0 };", "        self.fti = 0;"),
     ("a pin changed in a callback is not an edge", "cpu.rs", "        let clock = self.clock;\n        self.frt_drive_fti(pins.fti, clock);", "        let _ = pins.fti;"),
     ("set_fti's default clock is 0", "cpu.rs", "let clock = clock.unwrap_or(self.clock);", "let clock = clock.unwrap_or(0);"),
+    ("a DIVU overflow does not update the INTC", "divu.rs", "        self.divu.busy_until = self.clock + OVERFLOW_STATES;\n        self.intc_update();", "        self.divu.busy_until = self.clock + OVERFLOW_STATES;"),
 )  # fmt: skip
 
 # Faults whose change no program can observe (methodology: noted, not counted).
@@ -201,9 +205,11 @@ EQUIVALENT = {
     "MOV.L @Rm+,Rm increments too": "the load writes Rm after the increment: R[n] = value overwrites it",
     "BSRF writes PR before reading Rm": "PR is not one of R0-R15, so reading Rm after writing PR reads the same value",
     "the UBC answers unmapped bytes": "an unmapped byte is never written (write8 checks the map), so it reads 0 either way",
-    "the INTC resets before the cache": "by analysis: what the resets compute between them (INTC.update, the BSC's "
-    "reschedule) reset() recomputes after them (onchip_level = 0, _reschedule); not proven: no rung catches it "
-    "here (2026-12-23), but sh2-rust-fast's rung 5 catches the same change there",
+    "the INTC resets before the cache": "each reset writes its own module's fields only, and what two of them compute "
+    "from the others (INTC.update, the BSC's reschedule) reset() computes again after them; the vector reads in "
+    "between can only see an earlier next event, and a service made early changes no count. sh2-rust-fast's rung 5 "
+    "does catch this change, and only there is it one: its BSC reset makes the timer service it had put off, which "
+    "must come before the FRT and WDT reset (docs/status.md, 2026-12-23)",
 }
 
 RUNGS = ("cargo test", "rung 0", "rung 1", "rung 3", "rung 4", "rung 5", "rung 3i", "rung 2 prefix")
@@ -235,48 +241,64 @@ def apply(worker: Path, fault: tuple | None) -> None:
             os.utime(path)
 
 
-def run(cmd: list, env: dict) -> bool:
-    """Whether ``cmd`` passes; one that runs away (an hour) fails, so it catches. ``cmd`` runs
-    in its own process group, and the whole group is killed at the limit: killing cargo alone
-    left its test binary spinning as an orphan (four found on 2026-12-21, up to 3.4 days old)."""
+#: Per-rung time limits (sh2-rust-fast's, 2026-12-11): the unbroken copy runs first and alone;
+#: each rung's limit is ``HANG_FACTOR`` times its time there (at least ``HANG_FLOOR_S``). A
+#: fault's rung that runs past it is stopped and catches, as a hang: a fault that makes the
+#: core loop forever changed what can be observed. A fault cannot make a rung that ends ten
+#: times slower, and a machine that busy shows as "(hang)" in the verdict. Before the control
+#: has set a rung's limit (and for the build, where a cold one is not a hang), an hour.
+HANG_FACTOR = 10
+HANG_FLOOR_S = 60.0
+LIMITS: dict[str, float] = {}
+
+
+def run(cmd: list, env: dict, rung: str, control: bool) -> str | None:
+    """None if ``cmd`` passes; else ``rung``, tagged "(hang)" when it ran past its limit.
+    ``cmd`` runs in its own process group, and the whole group is killed at the limit: killing
+    cargo alone left its test binary spinning as an orphan (four found on 2026-12-21, up to 3.4
+    days old)."""
+    started = time.monotonic()
     process = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                start_new_session=True)  # fmt: skip
     try:
-        code = process.wait(timeout=3600)
+        code = process.wait(timeout=LIMITS.get(rung, 3600.0))
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
-        return False
-    return code == 0
+        return f"{rung} (hang)"
+    if control:
+        LIMITS[rung] = max(HANG_FLOOR_S, HANG_FACTOR * (time.monotonic() - started))
+    return None if code == 0 else rung
 
 
-def judge(worker: Path, label: str) -> str | None:
-    """The first rung that fails on ``worker``'s build, or None."""
+def judge(worker: Path, label: str, control: bool = False) -> str | None:
+    """The first rung that fails on ``worker``'s build, or None. ``control``: the unbroken
+    copy, whose times set every rung's limit."""
     env = {**os.environ, "CARGO_TARGET_DIR": str(worker / "target")}
     stable = Path.home() / ".rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin"
     if (stable / "cargo").exists():
         env["PATH"] = f"{stable}:{env['PATH']}"
     manifest = ["--manifest-path", str(worker / "Cargo.toml")]
-    if not run(["nice", "-n", "19", "cargo", "build", "--release", "-q", "-j", "2", *manifest], env):
-        return "build"
-    if not run(["nice", "-n", "19", "cargo", "test", "--release", "-q", "-j", "2", *manifest], env):
-        return "cargo test"
     release = worker / "target" / "release"
     out = worker / "out"
     out.mkdir(exist_ok=True)
-    env.update(BIN=str(release / "sh2-trace"), OUT=str(out), LABEL=label)
     scripts = ROOT / "scripts"
-    if not run([str(scripts / "rung0.sh")], env):
-        return "rung 0"
-    if not run([str(scripts / "rung1.sh")], {**env, "BIN": str(release)}):
-        return "rung 1"
-    for rung in ("rung 3", "rung 4", "rung 5"):
-        if not run([str(scripts / f"rung{rung[-1]}.sh")], env):
-            return rung
-    if not run([str(scripts / "rung3i.sh")], env):
-        return "rung 3i"
-    if not run([str(scripts / "rung2.sh")], {**env, "BIN": str(release), "FULL": "0", "PREFIX": "300000"}):
-        return "rung 2 prefix"
+    rung_env = {**env, "BIN": str(release / "sh2-trace"), "OUT": str(out), "LABEL": label}
+    steps = [
+        ("build", ["nice", "-n", "19", "cargo", "build", "--release", "-q", "-j", "2", *manifest], env),
+        ("cargo test", ["nice", "-n", "19", "cargo", "test", "--release", "-q", "-j", "2", *manifest], env),
+        ("rung 0", [str(scripts / "rung0.sh")], rung_env),
+        ("rung 1", [str(scripts / "rung1.sh")], {**rung_env, "BIN": str(release)}),
+        ("rung 3", [str(scripts / "rung3.sh")], rung_env),
+        ("rung 4", [str(scripts / "rung4.sh")], rung_env),
+        ("rung 5", [str(scripts / "rung5.sh")], rung_env),
+        ("rung 3i", [str(scripts / "rung3i.sh")], rung_env),
+        ("rung 2 prefix", [str(scripts / "rung2.sh")], {**rung_env, "BIN": str(release), "FULL": "0", "PREFIX": "300000"}),
+    ]  # fmt: skip
+    for rung, cmd, step_env in steps:
+        verdict = run(cmd, step_env, rung, control and rung != "build")
+        if verdict is not None:
+            return verdict
     return None
 
 
@@ -301,7 +323,8 @@ def main() -> int:
     WORK.mkdir(parents=True, exist_ok=True)
     base = WORK / "w0"
     apply(base, None)
-    verdict = judge(base, "faults-w0")
+    verdict = judge(base, "faults-w0", control=True)
+    print("  limits: " + ", ".join(f"{k} {v:.0f} s" for k, v in LIMITS.items()), flush=True)
     print(f"  0 unbroken copy: {'passes every rung' if verdict is None else 'FAILS ' + verdict}", flush=True)
     if verdict is not None:
         return 1
@@ -345,7 +368,7 @@ def main() -> int:
         if v:
             by_rung[v] = by_rung.get(v, 0) + 1
     print(f"rung 6: {caught} of {len(results)} seeded faults caught; first catches: "
-          + ", ".join(f"{k} {by_rung[k]}" for k in (*RUNGS, "build") if k in by_rung))  # fmt: skip
+          + ", ".join(f"{k} {by_rung[k]}" for k in (*RUNGS, "build", *(f"{r} (hang)" for r in RUNGS)) if k in by_rung))  # fmt: skip
     missed = [n for n, v in results.items() if not v]
     if missed:
         print("missed: " + ", ".join(f"{n} ({FAULTS[n - 1][0]})" for n in sorted(missed)))

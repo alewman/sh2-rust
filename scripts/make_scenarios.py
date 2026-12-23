@@ -420,6 +420,11 @@ def edges_family(out: Path) -> int:
                                            ["write", 0xFFFFFF04, 32, 0x80000000], ["read", 0xFFFFFF14, 32], ["read", 0xFFFFFF10, 32],
                                            ["write", 0xFFFFFF00, 32, 0xFFFFFFFF], ["write", 0xFFFFFF10, 32, 0x80000000],
                                            ["write", 0xFFFFFF14, 32, 0], ["read", 0xFFFFFF14, 32]]),
+        # The overflow interrupt (HM 10.3.3), requested by the overflow alone: MOV.L R2,@R1 (5 / 0) with
+        # DVCR.OVFIE, VCRDIV H'60 and IPRA's DIVU level 9 set before it. The request stays: taken at each return.
+        "divu-overflow-interrupt": ([nop, 0x2122, nop, nop, nop, nop], {1: 0xFFFFFF04, 2: 5},
+                                    [["write", 0xFFFFFF08, 32, 2], ["write", 0xFFFFFF0C, 32, 0x60], ["write", 0xFFFFFEE2, 16, 0x9000],
+                                     ["write", 0xFFFFFF00, 32, 0], ["set", "sr", 0]]),
         # A DMA write behind the CPU's buffered write: a source that is not external memory
         # (an on-chip register, the data array) so no DMA read waits first; rung 6 found it.
         "dma-onchip-after-store": ([0x2122, 0x2122, nop, 0x2122, nop, nop], {1: 0x00000400, 2: 0x11223344},
