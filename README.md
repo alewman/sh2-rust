@@ -6,116 +6,145 @@
 > fixes start in sh2-python and flow down by merges ·
 > [family charter](https://github.com/alewman/emulator-lineage/blob/main/docs/charter.md)
 
-A Rust **Hitachi SH7604 (SH-2)** core, the CPU of the 32X and the Saturn with its
-on-chip cache, BSC (ordinary and synchronous DRAM, refresh, the write buffer), INTC,
-DMAC, DIVU, FRT, WDT, SCI, UBC and power-down, transcribed module for module from
-[sh2-python](https://github.com/alewman/sh2-python) at `19249d5` (a word at CCR reads
-it in both bytes and writes its lower byte, 2026-12-19; before it `ad6955c`'s 16-byte
-DMAC count ending at TCR 0 inside the unit and standby initializing the FRT, SCI and
-DMAC control, `f3283c3`'s BCR1.A0LW 00 reset, the DIVU's early state and H'18-3F words,
-`5eca310`'s WTCSR write with TME off clearing OVF, `bd8fad8`'s BSC internal carrying
-`refresh_at`, 2026-12-17, and `1e10645`) and proven equivalent to it: every bus cycle
-(address, value, direction, width, kind, the state it starts on), every step's states,
-registers and state, and every pipeline-scheduler event identical. Tier `x-rust` of the
-charter: "matches the Python" is what this repository proves. How well the Python
-matches real SH-2s (the manuals, Dunkley's CPS3 measurements, the 32xspd photograph) is
-the reference's `docs/validation.md`; nothing here is a hardware claim.
+The Hitachi SH-2 is the 32-bit RISC processor of the Sega 32X and the Sega Saturn (two in each);
+the part they carry, the SH7604, adds a cache, a bus controller, a divider, timers, a DMA
+controller and a serial port on the same chip. This repository is that chip in Rust, transcribed
+module by module from [sh2-python](https://github.com/alewman/sh2-python), the readable Python
+reference where the chip's behaviour is defined. It is checked to do exactly what the Python
+does: the same registers, the same clock counts, and the same bus accesses in the same order.
 
-The crate is `sh2`.
+**Choose this repository** for an SH-2 in a Rust program. To learn the chip or debug an SH-2
+program, start with sh2-python, which has the debugger and the explanations. It is a chip, not a
+whole 32X or Saturn.
+
+## What works, and what does not
+
+**Works.** The reference's chip at its commit `19249d5`, but for one hook (below): all 142
+instruction forms, delay slots, exceptions, interrupts; the cache; the bus state controller
+(ordinary and synchronous-DRAM cycles, refresh, the write buffer); the interrupt and DMA
+controllers, divider, timer, watchdog, serial port, sleep and standby; both timing levels; a
+disassembler; save states that load into a fresh chip.
+
+**Not here.** The reference's debugger, console and trace tools. Its fetch filter (an optional
+hook a board can set to transform fetched instructions, added at its commit `d4afab5`) has no
+counterpart here yet; no check below uses it. What the reference leaves out is left out here too
+(the user break controller beyond its registers, the timer's external clock pin, bus arbitration
+between two chips). Version 0.1.0, not on crates.io; depend on it by git revision.
+
+**Not known.** This repository adds no evidence about the real chip. Every check below compares
+it with sh2-python, so it is as right as the reference and no more; the reference's README says
+what that rests on (Hitachi's manuals, one CPS-3 board's measurements, one photograph of a 32X
+benchmark, and for several module rules the agreement of two other emulators). One check, the
+replay of four games' traces, has not been run since 2026-12-04, five reference changes ago.
+
+## A short example
+
+```toml
+[dependencies]
+sh2 = { git = "https://github.com/alewman/sh2-rust", default-features = false }
+```
 
 ```rust
 use sh2::{Bus, BusContext, Options, Sh7604};
 
 struct Ram(Vec<u8>);
 impl Bus for Ram {
-    fn read(&mut self, address: u32, width: u32, _kind: u32, cx: &mut BusContext) -> u32 {
-        cx.wait += 0; // the board's WAIT-pin states for this cycle
-        let a = (address & 0xFFFF) as usize;
-        (0..width / 8).fold(0, |v, i| (v << 8) | self.0[a + i as usize] as u32)
+    // One external bus cycle; width is 8, 16 or 32 bits.
+    fn read(&mut self, address: u32, width: u32, _kind: u32, _cx: &mut BusContext) -> u32 {
+        let a = address as usize;
+        (0..width as usize / 8).fold(0, |v, i| (v << 8) | self.0[a + i] as u32)
     }
     fn write(&mut self, address: u32, width: u32, value: u32, _kind: u32, _cx: &mut BusContext) {
-        let a = (address & 0xFFFF) as usize;
-        for i in 0..width / 8 {
-            self.0[a + i as usize] = (value >> (width - 8 * (i + 1))) as u8;
+        let a = address as usize;
+        for i in 0..width as usize / 8 {
+            self.0[a + i] = (value >> (width as usize - 8 * (i + 1))) as u8;
         }
     }
 }
 
-let mut chip = Sh7604::new(Ram(vec![0; 0x10000]), Options::default());
-chip.reset(true);          // PC and R15 from vectors 0 and 1, through read
-let states = chip.step();  // one instruction or exception sequence
+fn main() {
+    let mut ram = Ram(vec![0; 0x1000]);
+    ram.0[0..8].copy_from_slice(&[0, 0, 1, 0, 0, 0, 8, 0]); // reset vectors: PC, then R15
+    ram.0[0x100..0x104].copy_from_slice(&[0xE0, 0x2A, 0x70, 0x01]); // MOV #42,R0; ADD #1,R0
+    let mut chip = Sh7604::new(ram, Options::default());
+    chip.reset(true); // reads PC and R15 from vectors 0 and 1, through read
+    let mut states = chip.step(); // one instruction; returns the clock states it took
+    assert_eq!(chip.r[0], 42);
+    states += chip.step();
+    assert_eq!((chip.r[0], states), (43, 11)); // 6 + 5: each fetch here is a two-state bus cycle
+}
 ```
 
-## What Rust forced (everything else is the reference's names, order and comments)
+The host owns the memory and implements `Bus`, called once for each bus cycle the chip makes
+outside itself; through the `BusContext` a callback sees the chip's clock and pins and can add
+wait states. `default-features = false` leaves out two crates only the checking tools need. Rust
+1.85 or newer. It is the same program as in the reference's README.
 
-- The reference's mixins are `impl` blocks of one struct, in files of the same names;
-  Python's private `_name` is a private `name`. The dispatch table is a generated match
-  (`src/dispatch.rs`), the decode table generated from the reference's (`src/decode.rs`,
-  `scripts/gen_decode.py`).
-- The board's two callables are the `Bus` trait; inside a callback the board sees the
-  chip's clock, wait, `cycle_states` and pins through a `BusContext` (copied back after).
-  The FTI pin (the FRT's input capture, request S1) is driven with
-  `chip.set_fti(level, Some(clock))` (the reference's `set_fti(level, clock)`; `None` is
-  the chip's own clock), or by changing `pins.fti` inside a callback, an edge at the
-  chip's clock (the reference's `chip.fti = level`); `chip.fti()` reads it.
-  The optional callables (`observe`, `on_ftoa`, ...) are `Bus` methods; the replaceable
-  `read_onchip`/`write_onchip` are three hook methods.
-- Modules that reach back into the chip (`chip.intc.update()`, `chip._stall`) are chip
-  methods named after their module (`frt_read8`); the base classes' byte and longword
-  splits are helpers in `src/module.rs`.
-- Two seams replace methods the reference's tests and replay patch: `free_fetch`
-  (`chip._place`, its "as drawn" figures) and `dmac_run_disabled` (`chip.dmac.run`).
-- Python's unbounded integers: `i64` clocks and slots, `i128` in the divider.
+## How it is tested, and what each test proves
 
-The reference's `debug.py`, `trace.py`, `console.py` and `__main__` are tools, not
-behaviour, and are not transcribed (the lockstep has its own trace format).
+The checks are numbered "rungs", each a script that passes only when its output says so. They
+show that this crate is the reference in another language: both run the same input and every bus
+cycle (address, value, direction, width, kind, starting state), every step's clock count and the
+whole chip state must be identical. They do not show that either matches the chip.
 
-## Certification
-
-Against sh2-python `1e10645` (rungs 0-5 and 3i run in full there on 2026-12-04, with the
-FRT's input capture on FTI, request S1, and its 18 new faults; rung 6 in full at `9817fc8`
-on 2026-11-27, and the instruction level's 14 at `17e33cd`), the gate
-`scripts/ladder.sh` (numbers, commands and commits in [docs/status.md](docs/status.md)).
-The chip has two timing levels, as the reference: the **pipeline** level (the default, PM
-section 7's stage scheduler) and the **instruction** level (`Options { timing:
-Timing::Instruction, .. }`: each instruction its PM table 7.2 states plus its accesses'
-extra states, no scheduler; `src/instruction.rs`), and `sdram_refresh: false` leaves the
-BSC's refresh cycles out. The instruction level is a coarser model by construction, chosen
-by a board (sega32x's coarse profile), not a hardware claim.
-
-| Rung | What | Result |
+| Rung | What runs on both, side by side | Result |
 | --- | --- | --- |
-| 0 | the decode table regenerated; every table entry of all 65,536 encodings, 30 classes, 512 on-chip addresses | identical |
-| 1 | the reference's 16,600-case corpus natively against its expected results, and each case's bus CRC | 16,600 / 16,600; identical |
-| 2 | four MAME 0.285 32X traces (129 M instructions) replayed to the end (two also with the cache on); the first 2,000,000 instructions of each in bus lockstep | the reference's counts exactly; identical |
-| 3 | every PM section 7 figure of the reference's tests (as drawn and real) and its other pipeline programs | 268 scenarios identical (5 of them restore half way into a fresh chip) |
-| 4 | the write buffer, the CCR purge, 32xspd's loop, 160 DN loops and the purge values; the FRT's input capture on FTI (S1: the reference's tests as operations, ICI programs) | 168 + 36 scenarios identical |
-| 5 | seeded fuzz (every form, every module, SDRAM and refresh, DMA, interrupts, resets, save states) and 43 edge scenarios | 80 fuzz + 20 fresh-chip fuzz + 64 edge scenarios identical (DMA address errors among them) |
-| 3i | the families of rungs 3, 4 (with S1) and 5 at the instruction level; seed 2's fuzz and fresh-chip families also without refresh | 696 scenarios identical |
-| 6 | 144 seeded one-line faults across every file of src/ (14 in the instruction level and the refresh flag, 19 in S1) | 139 of 139 counted caught at `83789b0` (sh2-python `19249d5`, 2026-12-20; also at `98b0ee4`, `5b630a1`, `2c220eb` and `eaab32e`); 5 equivalent noted |
+| 0 | the decode table and every table entry for all 65,536 instruction words | 66,078 lines identical |
+| 1 | the reference's 16,600 single-instruction cases (their answers: two other emulators and the manuals) | 16,600 of 16,600 |
+| 2 | the reference's replay of MAME 0.285 traces of four 32X games, 129 million instructions | the reference's counts exactly, but last run at reference `1e10645`, 2026-12-04 |
+| 3, 4 | every pipeline figure of Hitachi's manual; the cache, write buffer and timer programs | 268 and 204 scenarios identical |
+| 5 | generated programs with random interrupts, DMA, resets and save states, and hand-written edge cases | 164 scenarios identical |
+| 3i | rungs 3 to 5 again at the coarser timing level | 696 scenarios identical |
+| 6 | 144 one-line faults put into the code on purpose, one at a time | 139 of 139 counted were caught; 5 change nothing visible |
 
-## Speed (one core, this transcription, not optimised)
+All but rung 2 were last run in full on 2026-12-20 at commit `83789b0` (reference `19249d5`), on a
+second machine that has no MAME traces; nothing in `src/` or `tests/` has changed since, and
+`cargo test` passed again on 2026-12-22. Two of the faults hang instead of failing and were
+stopped by a time limit or by hand. [docs/status.md](docs/status.md) has every command and count.
 
-The reference's harness_speed loop at load ~80 on 32 cores (docs/status.md has the
-table): **30-47 M SH-2 instructions/s natively** (23-46 M on the 32X's SDRAM bus), **20-27 M
-as wasm32 under Node**. The 32X's pair needs at most 46 M/s (two CPUs at 23 MHz, one
-instruction a state at best) and about 11-35 M/s by the bench's states per instruction
-(docs/status.md): natively one core covers it, in the browser it is at the edge before
-the rest of the board. Cleverness belongs in a future `sh2-rust-fast` (then a cached
-interpreter in a turbo tier for the browser, if needed).
-
-## Running
-
-```sh
-scripts/ladder.sh               # the gate: rungs 0-5 and the speed report
-FAULTS=1 scripts/ladder.sh      # and rung 6
-scripts/speed.sh                # instructions per second, native and wasm
+```console
+cargo test --release      # 25 tests, needs nothing else
+scripts/ladder.sh         # format, lints, tests, rungs 0 to 5 and 3i; needs the reference (below)
+FAULTS=1 scripts/ladder.sh   # the same, then rung 6
 ```
 
-`scripts/env.sh` names the reference (`SH2_PYTHON`, default `../sh2-python`, at the pin
-with its PyPy venv) and the MAME traces (`SH2_MAME_TRACES`). Requests to the reference:
-[docs/requests.md](docs/requests.md). Provenance: [docs/provenance.md](docs/provenance.md).
+The rungs need sh2-python checked out beside this repository at the commit `scripts/env.sh` names
+(or `SH2_PYTHON` pointing at it), with a PyPy virtual environment in it; rung 2 also needs MAME
+traces made from the reader's own cartridges (`SH2_MAME_TRACES`). There is no continuous
+integration. Speed is sh2-rust-fast's work, not this repository's: natively one core ran 23 to 66
+million instructions a second on the reference's benchmark loop, by machine, load and bus.
 
-## Licence
+## Where it sits in the family
 
-MIT (see `LICENSE`, `NOTICE`).
+This is one of a family of emulators that keeps three versions of each part. The Python one is
+the specification, where hardware behaviour is defined and corrected; the Rust one (this)
+transcribes it line by line and must match it on every bus cycle; the fast one (sh2-rust-fast)
+makes that faster without changing a cycle; a turbo one (sh2-rust-turbo) may reorder work but
+must keep everything a game or player can observe. So a wrong behaviour found here is not fixed
+here: it is reported to sh2-python with a way to reproduce it, fixed there, and carried down.
+This crate transcribes sh2-python commit `19249d5` (`scripts/env.sh`). saturn-rust builds on this
+crate at `83789b0`; sega32x-rust builds on an earlier revision (docs/status.md); sh2-rust-fast
+merges from this repository.
+
+## More to read
+
+- [docs/layout.md](docs/layout.md): which Rust file is which Python module, and the few places
+  Rust forced a difference (the `Bus` trait, the `BusContext`, two test seams, integer widths).
+- [docs/status.md](docs/status.md): the current counts, then the log of every change carried down
+  from the reference with its run; speed; what is owed.
+- [docs/requests.md](docs/requests.md) (what this transcription found and sent upstream) and
+  [docs/provenance.md](docs/provenance.md) (where each file came from).
+- The chip itself: sh2-python's `docs/start-here.md`, `docs/timing.md` and `docs/validation.md`.
+
+## Licence and credits
+
+MIT; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Nothing from outside is committed here: the test
+cases, the measurements and the game traces are read at run time from the reference's checkout.
+
+The behaviour is sh2-python's, and so are its sources: Hitachi's SH7604 Hardware Manual and
+SH-1/SH-2 Programming Manual, Renesas's SH-1/SH-2/SH-DSP Software Manual, and J.R. Dunkley's
+CPS-3 measurements (CC-BY-4.0). The reference's comments, carried here, cite MAME's BSD-3-Clause
+SH-2 files (copyright-holders Juergen Buchmueller, R. Belmont) for facts; that notice is in
+NOTICE. No emulator's source was opened, fetched or run for this repository; the emulator results
+its carried comments mention were obtained for the reference, from programs run as closed boxes
+([docs/provenance.md](docs/provenance.md)).
