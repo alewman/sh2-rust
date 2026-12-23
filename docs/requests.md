@@ -87,6 +87,21 @@ need to. Found by this crate's register sweep (edge family), which now keeps DE 
 
 ## Upstream changes awaiting transcription
 
+**Checked 2026-12-22, at this repository's `d74371c` and the reference's `19249d5`:**
+
+- **Awaiting: the fetch filter** (the reference's request S2, its `d4afab5`, 2026-12-07:
+  `fetch_filter(address, longword) -> longword`, an optional hook between the cache, bus or
+  data array and the decoder, for cps3-python). The pin has passed that commit, but `src/` has
+  no counterpart. With no filter set the reference's bus cycles are unchanged, so the rungs do
+  not see the gap. The reference's docs/requests.md lists it as owed by this repository.
+- **S1 has travelled further** than the paragraph below says: sh2-rust-fast's history contains
+  this repository's `83789b0`, which is after S1.
+- **The second note below is answered upstream.** A 16-byte DMA count that is not a multiple
+  of 4 now ends when TCR reaches 0 inside the unit (the reference's U25, its `98c9002`,
+  carried here in `98b0ee4`), so it no longer wraps.
+
+The text below is kept as it was written on 2026-12-04.
+
 None here. **S1, FRT input capture on FTI** (sh2-python `9d0629a`, 2026-12-04; its
 docs/requests.md, S1): **transcribed** by the repin to sh2-python `1e10645` (2026-12-04,
 docs/status.md, "The repin to 1e10645"): `Sh7604::set_fti(level, clock)`, the edge select,

@@ -29,3 +29,26 @@ made from the user's own cartridges, never committed.
 Checked against emulator-lineage's docs/sources.md (2026-11-25): no source
 used here is in it as restricted; nothing new to add (the only source is sh2-python).
 Every code file carries `SPDX-License-Identifier: MIT` in its first lines.
+
+## Note of 2026-12-22
+
+Added by the documentation pass of 2026-12-22; nothing above was rewritten.
+
+- **The pin.** The first paragraph's "since carried ... to `19249d5`" is the current pin
+  (`scripts/env.sh`). NOTICE still reads "at 9817fc8 (first transcribed at 0d61a66)": true of
+  where the transcription started, out of date as the current pin. NOTICE was not edited.
+- **Comments that name closed-box emulators.** Since 2026-12-18 some of the reference's
+  comments, carried here unchanged with their OBSERVED tags, cite what Ymir (GPL-3.0) and
+  Mednafen 1.32.1 (GPL-2.0) print for the watchdog's overflow flag, the divider's state after an
+  overflow and its extra words, and a 16-byte DMA count (`src/wdt.rs`, `src/divu.rs`,
+  `src/cpu.rs`, `src/dmac.rs`; `src/multiply.rs` has an older comment, from the reference,
+  that names "Ymir's vectors"). Those programs
+  were run for the reference by saturn-python's scripts, as closed boxes; they were not run,
+  fetched or opened for this repository, which still holds for the sentence above. What is
+  carried is the comment, a fact about a program's output, not code.
+- **Not transcribed.** The reference's fetch filter (its `d4afab5`) has no counterpart in
+  `src/` ([requests.md](requests.md)), so "every file of `src/` transcribes the reference's
+  file of the same name" holds but for that one hook in `cpu.py` and `_core.py`.
+- **The reference's NOTICE** also carries ares' ISC notice, for a source comment quoted in the
+  reference's documents. No file of this repository's `src/` names ares (searched 2026-12-22),
+  so NOTICE here does not carry it.
