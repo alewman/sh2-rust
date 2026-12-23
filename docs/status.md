@@ -22,12 +22,16 @@ evidence about the real chip: that is the reference's docs/validation.md.
 | Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `dbedcb1` (`19249d5`) | 2026-12-23 |
 | Rung 3: pipeline figures and programs | `scripts/rung3.sh` | 268 of 268 scenarios identical | `83789b0` (`19249d5`) | 2026-12-20 |
 | Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 114 of 114 and 50 of 50 | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 696 of 696 | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 144 listed; 139 of 139 counted caught; 5 noted as changing nothing visible | `dbedcb1` (`19249d5`) | 2026-12-23 |
+| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | the commit that adds `edge-divu-overflow-interrupt` (`19249d5`) | 2026-12-23 |
+| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 697 of 697 | the same | 2026-12-23 |
+| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 1` | 145 listed; 140 of 140 counted caught, two of them as hangs; 5 noted as changing nothing visible | the same | 2026-12-23 |
 
-On 2026-12-23 the whole ladder was rerun at `dbedcb1` with every count above unchanged, rungs 2
-and 6 included. `src/`, `tests/` and `Cargo.toml` are the same as at `83789b0`.
+That scenario is a DIVU overflow whose interrupt nothing else requests (the reference's
+`test_divu_overflow_requests_its_interrupt`), with a fault of its own, 145; the whole ladder was
+rerun with it.
+
+Earlier on 2026-12-23 the whole ladder was rerun at `dbedcb1`, rungs 2 and 6 included, with the
+counts of then (rung 5 114, rung 3i 696, rung 6 139 of 139). `src/`, `tests/` and `Cargo.toml` are the same as at `83789b0`.
 `scripts/seeded_faults.py` gained two errors for that run (exit 2, each made to fire): every
 fault's text is checked before anything starts, and faults that a stopped worker left unjudged
 fail the run. Before, a stale text ended a worker silently and dropped the rest of its queue;
@@ -40,13 +44,18 @@ none was stale here.
   rung 2 was skipped from 2026-12-04 on. It now passes at the pin `19249d5`: the four full
   replays with no unexplained difference, and the first 2,000,000 instructions of each side by
   side with the reference.
-- **Rung 6's hang.** Fault 117 (the last access left open at retire) hangs a test binary, and is
-  counted caught when the script's limit of 3,600 s stops it: one hour of every full run. Fault
-  34 (a sleeping CPU idling a whole event's states), which ran away on 2026-12-20, was caught by
-  rung 5 without a time limit on 2026-12-23.
-- **Fault 104, "the INTC resets before the cache",** is listed as changing nothing visible, by
-  analysis and not by proof. No rung catches it here (2026-12-23), but rung 5 catches the same
-  change in sh2-rust-fast and sh2-rust-turbo. Why they differ has not been looked into.
+- **Rung 6's hang, bounded on 2026-12-23.** Fault 117 (the last access left open at retire) hangs
+  a test binary. It cost an hour, the script's one limit of 3,600 s; now each rung's limit is ten
+  times what the unbroken copy took there, and never under 60 s (sh2-rust-fast's rule since
+  2026-12-11), so it is caught in about a minute, as "cargo test (hang)". Fault 34 (a sleeping
+  CPU idling a whole event's states) runs away the same way and is caught as "rung 3 (hang)".
+- **Fault 104, "the INTC resets before the cache",** changes nothing visible here, and rung 5
+  catches it in sh2-rust-fast and sh2-rust-turbo; the difference is theirs (found 2026-12-23).
+  They skip the timers' service while nothing can see it, and settle what was skipped when the
+  bus controller's reset reschedules. In the reversed order that happens after the FRT and WDT
+  were reset, and moves the fresh timers. With the settling put before the reversed resets, their
+  rung 5 is identical again (114 of 114 and 50 of 50). This crate skips no service, runs the same
+  scenarios, and each module's reset writes only its own fields, so there is no case to carry.
 - **Speed.** Reported by each ladder run, never a gate. The table under "Speed" is of
   2026-11-25 on a shared machine at load about 80; the 2026-12-20 runs on the second machine at
   load about 9 gave 56 to 66 M instructions a second natively and about 36 M as wasm.
