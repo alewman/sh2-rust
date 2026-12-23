@@ -1,6 +1,85 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
+The current state first (written 2026-12-22 for commit `d74371c`), then the log: one section for
+each change carried down from sh2-python, newest first, each kept as it was written with its
+run. Where the log and the table differ, the table is right. "The reference" is sh2-python, the
+Python specification; "the pin" is the reference commit this crate transcribes
+(`SH2_PYTHON_PIN` in `scripts/env.sh`); a "repin" moves it; a "rung" is one numbered check; the
+"ladder" is `scripts/ladder.sh`, which runs them in order.
+
+## Every check
+
+Every row compares this crate with the reference, or runs the reference's own cases. None is
+evidence about the real chip: that is the reference's docs/validation.md.
+
+| Check | Command | Count | Commit (reference) | Date |
+| --- | --- | --- | --- | --- |
+| Format and lints | in `scripts/ladder.sh` | clean | `83789b0` (`19249d5`) | 2026-12-20 |
+| `cargo test` | `cargo test --release` | 25 passed (rung0.rs 18, frt_capture.rs 4, rung3i.rs 3) | `d74371c` | 2026-12-22 |
+| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `83789b0` (`19249d5`) | 2026-12-20 |
+| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `83789b0` (`19249d5`) | 2026-12-20 |
+| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | the reference's counts exactly (129 M instructions); 4 of 4 prefixes identical | `eaab32e` (`1e10645`) | 2026-12-04; **skipped in every run since** |
+| Rung 3: pipeline figures and programs | `scripts/rung3.sh` | 268 of 268 scenarios identical | `83789b0` (`19249d5`) | 2026-12-20 |
+| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `83789b0` (`19249d5`) | 2026-12-20 |
+| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 114 of 114 and 50 of 50 | `83789b0` (`19249d5`) | 2026-12-20 |
+| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 696 of 696 | `83789b0` (`19249d5`) | 2026-12-20 |
+| Rung 6: faults put in on purpose | `FAULTS=1 scripts/ladder.sh` | 144 listed; 139 of 139 counted caught; 5 noted as changing nothing visible | `83789b0` (`19249d5`) | 2026-12-20 |
+
+Since `83789b0`: `git diff 83789b0 d74371c -- src tests Cargo.toml` is empty. `0dacea3` changed
+`scripts/seeded_faults.py` (a runaway fault's whole process group is stopped, not cargo alone);
+rung 6 has not been rerun with it. `d74371c` changed the README only.
+
+## What has not been rerun, and what that leaves open
+
+- **Rung 2 since 2026-12-04.** The five repins of 2026-12-17 to 2026-12-19 (`bd8fad8`, `5eca310`,
+  `f3283c3`, `ad6955c`, `19249d5`) were gated on a second machine that has no MAME traces, and
+  each log entry says "rung 2 skipped". The reference's own record of its replays stops at its
+  `d4afab5` (2026-12-07). So no recorded run of the four game traces covers those changes, in
+  either language. Rungs 0, 1, 3, 4, 5 and 3i compare the two cores on the changed code; what
+  is missing is the 129 million instructions of real game code.
+- **Rung 6's hangs.** Fault 34 (a sleeping CPU idling a whole event's states) runs away in rung
+  3's lockstep and fault 117 (the last access left open at retire) hangs a test binary. Both
+  are counted caught: one by a 4-minute limit, one stopped by hand (the script's own limit is
+  3,600 s). `0dacea3` is the script's answer to the orphaned processes; not rerun.
+- **Speed.** Reported by each ladder run, never a gate. The table under "Speed" is of
+  2026-11-25 on a shared machine at load about 80; the 2026-12-20 runs on the second machine at
+  load about 9 gave 56 to 66 M instructions a second natively and about 36 M as wasm.
+
+## Upstream and downstream
+
+| Who | State on 2026-12-22 | Read from |
+| --- | --- | --- |
+| sh2-python (upstream) | this crate transcribes `19249d5`, its `main` | `scripts/env.sh` |
+| waiting to travel down | the reference's fetch filter (its request S2, `d4afab5`, 2026-12-07) is inside the pin's history but has no counterpart in `src/`. It is an optional hook, absent by default, so no rung exercises it | a search of `src/` for it, 2026-12-22 |
+| sh2-rust-fast | merges from this repository; its history contains `83789b0` | `git merge-base --is-ancestor` |
+| sh2-rust-turbo | merges from sh2-rust-fast; its local history did not contain `83789b0` | `git cat-file` in its checkout |
+| saturn-rust | builds on `83789b0` | its `Cargo.toml` comment and its checkout |
+| sega32x-rust | its `Cargo.toml` comment names `a7deabe` plus branch `board-context-v2`; its checkout of this crate was at `c1ce576` (branch `s1-frt-capture`). Which is meant is that repository's to say | its `Cargo.toml`, its checkout |
+
+## Branches
+
+`main` is the line and was the same commit as the public `main` on 2026-12-22.
+`board-context-v2`, `instruction-level`, `repin-9817fc8` and `s1-frt-capture` are ancestors of
+`main`. `board-context` reached `main` by cherry-pick and `rung6-2026-11-29` is one status commit
+beside it; neither is an ancestor (`git merge-base --is-ancestor`), and the log below says what
+each carried. Another session's `audit-2026-12-23` branch sits at the same commit as `main`.
+`docs-2026-12-22` is this documentation pass.
+
+## Owed
+
+- Rung 2 at the current pin, on a machine that has the traces.
+- The fetch filter, transcribed, with its scenarios and faults.
+- NOTICE still says "at 9817fc8"; the pin has moved six times since (provenance.md).
+- A rung 6 run with `0dacea3`'s script.
+- Not run, as the log's "Where to pick up" already says: the cache-on replays of Knuckles'
+  Chaotix and Virtua Racing Deluxe; a quiet-machine speed measurement.
+
+## The log (history, newest first; every section below this line)
+
+Each section below was written at the time of its change and is kept as written, apart from one
+host name replaced by "the author's machine" on 2026-12-22.
+
 ## The repin to sh2-python `19249d5` (2026-12-19): a word at CCR reads it in both bytes and writes its lower byte
 
 **The pin is sh2-python `19249d5ad5c47e3dd36e259c685a5151afe6db72`** (`scripts/env.sh`).
@@ -156,7 +235,7 @@ cgroup cap; 07:39:41-07:57:36 UTC, 1075 s):
   (actual memory still capped at 8 GiB by the cgroup; peak 706.44 MiB).
 ## The repin to bd8fad8 (2026-12-17): the BSC's internal carries refresh_at
 
-**The pin is sh2-python `bd8fad8904c9d60d28f0dedfadb8a94b1e501158`** (stern's local main,
+**The pin is sh2-python `bd8fad8904c9d60d28f0dedfadb8a94b1e501158`** (the author's machine's local main,
 not pushed; `scripts/env.sh`). `1e10645..bd8fad8` is one commit: a refresh request that
 fell due by the end of a step (`refresh_at <= clock`) is made at the next step's start, but
 the registers alone give the next match after it, so the state must carry `refresh_at`
@@ -555,15 +634,73 @@ has its own trace format (scripts/reference_trace.py).
   carried down (the repin above). The next repin goes the same way: change
   `SH2_PYTHON_PIN`, move the reference cache aside (its directory is keyed by the pin, so
   nothing old is reused), transcribe the change, run `FAULTS=1 scripts/ladder.sh`.
-- The pin is `bd8fad8` (`scripts/env.sh` `SH2_PYTHON_PIN`, since 2026-12-17, the BSC's
-  internal carrying `refresh_at`; "The repin to bd8fad8" at the top). Before it,
-  `1e10645` (2026-12-04, S1 transcribed), `17e33cd` (2026-11-30, the instruction level).
-- S1 is not yet in sh2-rust-fast or sh2-rust-turbo (they merge this), nor in the boards:
-  sega32x-rust and its forks pin sh2-rust `f53a14a`; their repin to this main changes no
-  bus cycle (the pin is never driven) but adds one integer to each SH-2's saved
-  `internal` (above).
+- The pin is `19249d5` (`scripts/env.sh` `SH2_PYTHON_PIN`, since 2026-12-19, carried in
+  `83789b0`). Before it `ad6955c`, `f3283c3`, `5eca310` (all 2026-12-19), `bd8fad8`
+  (2026-12-17), `1e10645` (2026-12-04, S1 transcribed), `17e33cd` (2026-11-30, the
+  instruction level). (Corrected 2026-12-22: this bullet still said `bd8fad8`.)
+- S1 has travelled: sh2-rust-fast's history contains this repository's `83789b0`, and
+  saturn-rust builds on `83789b0` (checked 2026-12-22; "Upstream and downstream" at the top).
+  (Until 2026-12-22 this bullet said S1 was not yet in sh2-rust-fast and that sega32x-rust
+  pinned `f53a14a`; sega32x-rust's state is in the table at the top.) A board that repins
+  across S1 sees no bus cycle change (the pin is never driven) but one more integer in each
+  SH-2's saved `internal` (above).
 - Branches `board-context` and `board-context-v2` are contained in main (v2 by merge, the
   first by cherry-pick); S1 need not be merged into them: boards repin to main.
 - Not run: the cache-on replays of Knuckles' Chaotix and Virtua Racing Deluxe (the
   reference did not run them either); a quiet-machine speed measurement; the A/B layout
   method (that is `-fast`'s, with its scripts/ab.sh).
+
+## History: the README's Certification, Speed and Running sections
+
+> Moved whole from README.md on 2026-12-22 (as they stood at commit `d74371c`), when the README
+> was shortened. They are history: the tables at the top of this file are the current state. Two
+> things in them were already out of date: the opening "Against sh2-python `1e10645`" (the pin
+> was `19249d5`), and "a future `sh2-rust-fast`" (that repository exists and merges from this
+> one).
+
+### Certification
+
+Against sh2-python `1e10645` (rungs 0-5 and 3i run in full there on 2026-12-04, with the
+FRT's input capture on FTI, request S1, and its 18 new faults; rung 6 in full at `9817fc8`
+on 2026-11-27, and the instruction level's 14 at `17e33cd`), the gate
+`scripts/ladder.sh` (numbers, commands and commits in [docs/status.md](status.md)).
+The chip has two timing levels, as the reference: the **pipeline** level (the default, PM
+section 7's stage scheduler) and the **instruction** level (`Options { timing:
+Timing::Instruction, .. }`: each instruction its PM table 7.2 states plus its accesses'
+extra states, no scheduler; `src/instruction.rs`), and `sdram_refresh: false` leaves the
+BSC's refresh cycles out. The instruction level is a coarser model by construction, chosen
+by a board (sega32x's coarse profile), not a hardware claim.
+
+| Rung | What | Result |
+| --- | --- | --- |
+| 0 | the decode table regenerated; every table entry of all 65,536 encodings, 30 classes, 512 on-chip addresses | identical |
+| 1 | the reference's 16,600-case corpus natively against its expected results, and each case's bus CRC | 16,600 / 16,600; identical |
+| 2 | four MAME 0.285 32X traces (129 M instructions) replayed to the end (two also with the cache on); the first 2,000,000 instructions of each in bus lockstep | the reference's counts exactly; identical |
+| 3 | every PM section 7 figure of the reference's tests (as drawn and real) and its other pipeline programs | 268 scenarios identical (5 of them restore half way into a fresh chip) |
+| 4 | the write buffer, the CCR purge, 32xspd's loop, 160 DN loops and the purge values; the FRT's input capture on FTI (S1: the reference's tests as operations, ICI programs) | 168 + 36 scenarios identical |
+| 5 | seeded fuzz (every form, every module, SDRAM and refresh, DMA, interrupts, resets, save states) and 43 edge scenarios | 80 fuzz + 20 fresh-chip fuzz + 64 edge scenarios identical (DMA address errors among them) |
+| 3i | the families of rungs 3, 4 (with S1) and 5 at the instruction level; seed 2's fuzz and fresh-chip families also without refresh | 696 scenarios identical |
+| 6 | 144 seeded one-line faults across every file of src/ (14 in the instruction level and the refresh flag, 19 in S1) | 139 of 139 counted caught at `83789b0` (sh2-python `19249d5`, 2026-12-20; also at `98b0ee4`, `5b630a1`, `2c220eb` and `eaab32e`); 5 equivalent noted |
+
+### Speed (one core, this transcription, not optimised)
+
+The reference's harness_speed loop at load ~80 on 32 cores (docs/status.md has the
+table): **30-47 M SH-2 instructions/s natively** (23-46 M on the 32X's SDRAM bus), **20-27 M
+as wasm32 under Node**. The 32X's pair needs at most 46 M/s (two CPUs at 23 MHz, one
+instruction a state at best) and about 11-35 M/s by the bench's states per instruction
+(docs/status.md): natively one core covers it, in the browser it is at the edge before
+the rest of the board. Cleverness belongs in a future `sh2-rust-fast` (then a cached
+interpreter in a turbo tier for the browser, if needed).
+
+### Running
+
+```sh
+scripts/ladder.sh               # the gate: rungs 0-5 and the speed report
+FAULTS=1 scripts/ladder.sh      # and rung 6
+scripts/speed.sh                # instructions per second, native and wasm
+```
+
+`scripts/env.sh` names the reference (`SH2_PYTHON`, default `../sh2-python`, at the pin
+with its PyPy venv) and the MAME traces (`SH2_MAME_TRACES`). Requests to the reference:
+[docs/requests.md](requests.md). Provenance: [docs/provenance.md](provenance.md).
+
