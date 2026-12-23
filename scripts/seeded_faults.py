@@ -14,7 +14,9 @@ write buffer), rung 5 (fuzz), rung 3i (the instruction level and the BSC without
 rung 2's prefix lockstep (MAME code). The first rung that
 fails catches it. The unbroken copy (fault 0) is judged first and must pass all of them.
 The reference's traces must be in the cache already (scripts/ladder.sh fills it).
-Exit status 1 if the unbroken copy fails or any fault goes uncaught.
+Exit status 1 if the unbroken copy fails or any fault goes uncaught; 2 if a fault's text no
+longer occurs exactly once (checked before anything runs) or a worker stopped and left faults
+unjudged.
 """
 
 from __future__ import annotations
@@ -200,7 +202,8 @@ EQUIVALENT = {
     "BSRF writes PR before reading Rm": "PR is not one of R0-R15, so reading Rm after writing PR reads the same value",
     "the UBC answers unmapped bytes": "an unmapped byte is never written (write8 checks the map), so it reads 0 either way",
     "the INTC resets before the cache": "by analysis: what the resets compute between them (INTC.update, the BSC's "
-    "reschedule) reset() recomputes after them (onchip_level = 0, _reschedule); not proven",
+    "reschedule) reset() recomputes after them (onchip_level = 0, _reschedule); not proven: no rung catches it "
+    "here (2026-12-23), but sh2-rust-fast's rung 5 catches the same change there",
 }
 
 RUNGS = ("cargo test", "rung 0", "rung 1", "rung 3", "rung 4", "rung 5", "rung 3i", "rung 2 prefix")
@@ -283,6 +286,18 @@ def main() -> int:
     parser.add_argument("--only", help="fault numbers, e.g. 1,5,9 (1-based; 0 is the unbroken copy)")
     args = parser.parse_args()
     numbers = [int(n) for n in args.only.split(",")] if args.only else list(range(1, len(FAULTS) + 1))
+    # Every anchor first: a fault whose text no longer occurs exactly once is an error here,
+    # before anything runs. (It used to raise in a worker thread, which ended that worker
+    # without a word and left the rest of its queue unjudged.)
+    stale = [
+        f"{n} ({name}): its text occurs {count} times in {file}"
+        for n in numbers
+        for name, file, find, _ in [FAULTS[n - 1]]
+        if (count := (ROOT / "src" / file).read_text().count(find)) != 1
+    ]
+    if stale:
+        print("rung 6: STALE ANCHORS, nothing run: " + "; ".join(stale))
+        return 2
     WORK.mkdir(parents=True, exist_ok=True)
     base = WORK / "w0"
     apply(base, None)
@@ -317,6 +332,9 @@ def main() -> int:
         t.start()
     for t in threads:
         t.join()
+    if unjudged := sorted(set(numbers) - set(results)):
+        print(f"rung 6: a worker stopped; {len(unjudged)} faults not judged: {unjudged}")
+        return 2
     for n in list(results):
         if FAULTS[n - 1][0] in EQUIVALENT and not results[n]:
             print(f"{n:3} {FAULTS[n - 1][0]}: equivalent ({EQUIVALENT[FAULTS[n - 1][0]]}), not counted")

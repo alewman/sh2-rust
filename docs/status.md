@@ -19,29 +19,34 @@ evidence about the real chip: that is the reference's docs/validation.md.
 | `cargo test` | `cargo test --release` | 25 passed (rung0.rs 18, frt_capture.rs 4, rung3i.rs 3) | `d74371c` | 2026-12-22 |
 | Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `83789b0` (`19249d5`) | 2026-12-20 |
 | Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | the reference's counts exactly (129 M instructions); 4 of 4 prefixes identical | `eaab32e` (`1e10645`) | 2026-12-04; **skipped in every run since** |
+| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `dbedcb1` (`19249d5`) | 2026-12-23 |
 | Rung 3: pipeline figures and programs | `scripts/rung3.sh` | 268 of 268 scenarios identical | `83789b0` (`19249d5`) | 2026-12-20 |
 | Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `83789b0` (`19249d5`) | 2026-12-20 |
 | Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 114 of 114 and 50 of 50 | `83789b0` (`19249d5`) | 2026-12-20 |
 | Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 696 of 696 | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 6: faults put in on purpose | `FAULTS=1 scripts/ladder.sh` | 144 listed; 139 of 139 counted caught; 5 noted as changing nothing visible | `83789b0` (`19249d5`) | 2026-12-20 |
+| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 144 listed; 139 of 139 counted caught; 5 noted as changing nothing visible | `dbedcb1` (`19249d5`) | 2026-12-23 |
 
-Since `83789b0`: `git diff 83789b0 d74371c -- src tests Cargo.toml` is empty. `0dacea3` changed
-`scripts/seeded_faults.py` (a runaway fault's whole process group is stopped, not cargo alone);
-rung 6 has not been rerun with it. `d74371c` changed the README only.
+On 2026-12-23 the whole ladder was rerun at `dbedcb1` with every count above unchanged, rungs 2
+and 6 included. `src/`, `tests/` and `Cargo.toml` are the same as at `83789b0`.
+`scripts/seeded_faults.py` gained two errors for that run (exit 2, each made to fire): every
+fault's text is checked before anything starts, and faults that a stopped worker left unjudged
+fail the run. Before, a stale text ended a worker silently and dropped the rest of its queue;
+none was stale here.
 
 ## What has not been rerun, and what that leaves open
 
-- **Rung 2 since 2026-12-04.** The five repins of 2026-12-17 to 2026-12-19 (`bd8fad8`, `5eca310`,
-  `f3283c3`, `ad6955c`, `19249d5`) were gated on a second machine that has no MAME traces, and
-  each log entry says "rung 2 skipped". The reference's own record of its replays stops at its
-  `d4afab5` (2026-12-07). So no recorded run of the four game traces covers those changes, in
-  either language. Rungs 0, 1, 3, 4, 5 and 3i compare the two cores on the changed code; what
-  is missing is the 129 million instructions of real game code.
-- **Rung 6's hangs.** Fault 34 (a sleeping CPU idling a whole event's states) runs away in rung
-  3's lockstep and fault 117 (the last access left open at retire) hangs a test binary. Both
-  are counted caught: one by a 4-minute limit, one stopped by hand (the script's own limit is
-  3,600 s). `0dacea3` is the script's answer to the orphaned processes; not rerun.
+- **Rung 2, closed on 2026-12-23.** The five repins of 2026-12-17 to 2026-12-19 (`bd8fad8`,
+  `5eca310`, `f3283c3`, `ad6955c`, `19249d5`) were gated on a machine without the MAME traces, so
+  rung 2 was skipped from 2026-12-04 on. It now passes at the pin `19249d5`: the four full
+  replays with no unexplained difference, and the first 2,000,000 instructions of each side by
+  side with the reference.
+- **Rung 6's hang.** Fault 117 (the last access left open at retire) hangs a test binary, and is
+  counted caught when the script's limit of 3,600 s stops it: one hour of every full run. Fault
+  34 (a sleeping CPU idling a whole event's states), which ran away on 2026-12-20, was caught by
+  rung 5 without a time limit on 2026-12-23.
+- **Fault 104, "the INTC resets before the cache",** is listed as changing nothing visible, by
+  analysis and not by proof. No rung catches it here (2026-12-23), but rung 5 catches the same
+  change in sh2-rust-fast and sh2-rust-turbo. Why they differ has not been looked into.
 - **Speed.** Reported by each ladder run, never a gate. The table under "Speed" is of
   2026-11-25 on a shared machine at load about 80; the 2026-12-20 runs on the second machine at
   load about 9 gave 56 to 66 M instructions a second natively and about 36 M as wasm.
@@ -68,10 +73,8 @@ each carried. Another session's `audit-2026-12-23` branch sits at the same commi
 
 ## Owed
 
-- Rung 2 at the current pin, on a machine that has the traces.
 - The fetch filter, transcribed, with its scenarios and faults.
 - NOTICE still says "at 9817fc8"; the pin has moved six times since (provenance.md).
-- A rung 6 run with `0dacea3`'s script.
 - Not run, as the log's "Where to pick up" already says: the cache-on replays of Knuckles'
   Chaotix and Virtua Racing Deluxe; a quiet-machine speed measurement.
 

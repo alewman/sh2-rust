@@ -91,16 +91,14 @@ whole chip state must be identical. They do not show that either matches the chi
 | --- | --- | --- |
 | 0 | the decode table and every table entry for all 65,536 instruction words | 66,078 lines identical |
 | 1 | the reference's 16,600 single-instruction cases (their answers: two other emulators and the manuals) | 16,600 of 16,600 |
-| 2 | the reference's replay of MAME 0.285 traces of four 32X games, 129 million instructions | the reference's counts exactly, but last run at reference `1e10645`, 2026-12-04 |
+| 2 | the reference's replay of MAME 0.285 traces of four 32X games, 129 million instructions | no unexplained difference, and the first 2,000,000 of each identical side by side |
 | 3, 4 | every pipeline figure of Hitachi's manual; the cache, write buffer and timer programs | 268 and 204 scenarios identical |
 | 5 | generated programs with random interrupts, DMA, resets and save states, and hand-written edge cases | 164 scenarios identical |
 | 3i | rungs 3 to 5 again at the coarser timing level | 696 scenarios identical |
 | 6 | 144 one-line faults put into the code on purpose, one at a time | 139 of 139 counted were caught; 5 change nothing visible |
 
-All but rung 2 were last run in full on 2026-12-20 at commit `83789b0` (reference `19249d5`), on a
-second machine that has no MAME traces; nothing in `src/` or `tests/` has changed since, and
-`cargo test` passed again on 2026-12-22. Two of the faults hang instead of failing and were
-stopped by a time limit or by hand. [docs/status.md](docs/status.md) has every command and count.
+All were last run in full on 2026-12-23 at commit `dbedcb1` (reference `19249d5`). One of the
+faults hangs instead of failing and is stopped by a time limit. [docs/status.md](docs/status.md) has every command and count.
 
 ```console
 cargo test --release      # 25 tests, needs nothing else
