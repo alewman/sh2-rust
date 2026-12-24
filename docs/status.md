@@ -30,8 +30,8 @@ That scenario is a DIVU overflow whose interrupt nothing else requests (the refe
 `test_divu_overflow_requests_its_interrupt`), with a fault of its own, 145; the whole ladder was
 rerun with it.
 
-Earlier on 2026-12-23 the whole ladder was rerun at `dbedcb1`, rungs 2 and 6 included, with the
-counts of then (rung 5 114, rung 3i 696, rung 6 139 of 139). `src/`, `tests/` and `Cargo.toml` are the same as at `83789b0`.
+Earlier on 2026-12-23 the whole ladder was rerun, rungs 2 and 6 included, with the
+counts of then (rung 5 114, rung 3i 696, rung 6 139 of 139), on `src/`, `tests/` and `Cargo.toml` as at `83789b0`.
 `scripts/seeded_faults.py` gained two errors for that run (exit 2, each made to fire): every
 fault's text is checked before anything starts, and faults that a stopped worker left unjudged
 fail the run. Before, a stale text ended a worker silently and dropped the rest of its queue;
