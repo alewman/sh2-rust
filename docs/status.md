@@ -15,16 +15,16 @@ evidence about the real chip: that is the reference's docs/validation.md.
 
 | Check | Command | Count | Commit (reference) | Date |
 | --- | --- | --- | --- | --- |
-| Format and lints | in `scripts/ladder.sh` | clean | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| `cargo test` | `cargo test --release` | 39 passed (rung0.rs 29, frt_capture.rs 3, trap_fetch.rs 1, rung3i.rs 3, standby_instruction.rs 3) | `b52af6c` | 2026-12-25 |
-| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| Rung 3: pipeline figures and programs; the trap's third fetch | `scripts/rung3.sh` | 268 of 268 and 44 of 44 scenarios identical; trap plain/fresh 20 of 20 pairs identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 697 of 697 | `b52af6c` (`d95d35b`) | 2026-12-25 |
-| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 161 listed; 156 of 156 counted caught, two of them as hangs; 5 noted as changing nothing visible | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Format and lints | in `scripts/ladder.sh` | clean | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| `cargo test` | `cargo test --release` | 65 passed (src/read_cycles_tests.rs 26, rung0.rs 29, frt_capture.rs 3, trap_fetch.rs 1, rung3i.rs 3, standby_instruction.rs 3) | `70a0c1b` | 2026-12-25 |
+| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Rung 3: pipeline figures and programs; the trap's third fetch; the read cycles | `scripts/rung3.sh` | 268 of 268, 44 of 44 and 106 of 106 scenarios identical; trap plain/fresh 20 of 20 and rcrand plain/fresh 40 of 40 pairs identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 803 of 803 (697 + 106) | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 206 listed; 201 of 201 counted caught, two of them as hangs; 5 noted as changing nothing visible | `70a0c1b` (`f6669f2`) | 2026-12-25 |
 
 That scenario is a DIVU overflow whose interrupt nothing else requests (the reference's
 `test_divu_overflow_requests_its_interrupt`), with a fault of its own, 145; the whole ladder was
@@ -64,7 +64,7 @@ none was stale here.
 
 | Who | State on 2026-12-25 | Read from |
 | --- | --- | --- |
-| sh2-python (upstream) | this crate transcribes `d95d35b`, in its `main` (`f6669f2`; later commits not yet carried) | `scripts/env.sh` |
+| sh2-python (upstream) | this crate transcribes `f6669f2`, in its `main` (`5738e25`; later commits `4c1e8d8`, `5738e25` not yet carried) | `scripts/env.sh` |
 | waiting to travel down | the reference's fetch filter (its request S2, `d4afab5`, 2026-12-07) is inside the pin's history but has no counterpart in `src/`. It is an optional hook, absent by default, so no rung exercises it | a search of `src/` for it, 2026-12-22 |
 | sh2-rust-fast | merges from this repository; its history contains `83789b0` | `git merge-base --is-ancestor` |
 | sh2-rust-turbo | merges from sh2-rust-fast; its local history did not contain `83789b0` | `git cat-file` in its checkout |
@@ -90,6 +90,89 @@ each carried. This documentation pass (2026-12-22) is on `main`.
 
 Each section below was written at the time of its change and is kept as written, apart from one
 host name replaced by "the author's machine" on 2026-12-22.
+
+## The repin to sh2-python `f6669f2` (2026-12-25): the read cycles (HM 7.11.2, 7.9), a state without pipeline data, state layout 3
+
+**The pin is sh2-python `f6669f2641dc49a2f7a4dfdd2d82e700700e38ae`** (`scripts/env.sh`).
+`d95d35b..f6669f2` carries four commits: `e161b01` (a state without pipeline data
+drops the clocks of what was in flight), `28bd45a` (the read cycles), and two
+documentation commits (`294aa61`, `f6669f2`). The reference's `docs/read-cycles.md`
+is the record; its three rules:
+1. A CPU read or fetch that does not ask the cache (cache-through area, the cache
+   area with the cache off, `TAS.B`) costs one state before its bus cycle. A cache
+   miss costs one before the fill, ID/OD set or not. A hit costs none.
+2. Behind a buffered write the state comes after the write's end, not beside it
+   (FITTED, U26: 56 of the 57 timed loops of one CPS-3 that tell the two apart).
+3. Idle states after a read: before a read of another area or any write, WCR's IW
+   number for the area that was read (a write one at least; states the bus was
+   free are subtracted; none after a write). DMA pays rule 3 and not rule 1; an
+   external vector fetch pays none; a slave chip makes none; `bsc.bus_released()`
+   clears what is owed. On-chip reads have none (not built; docs/read-cycles.md).
+`read_cycles: false` leaves all three out. The reference tags rules 1, 2 and the
+idle count DOC (HM 7.11.2, 7.9); where the state sits behind a buffered write is
+FITTED (U26); the cache area with the cache off, where the idle count starts,
+slave mode, IW = 11 as 2 and the vector fetch are HYPOTHESIS. "Matches the
+Python" is not "matches the hardware": one photograph of a 32X (32xspd) goes
+against rules 1 and 2 in runs of reads (about half a state a read), and the
+reference fitted nothing to it.
+
+- `src/core.rs`: `through_read` (rule 1; `read_fetch`'s two callers, `tas8`,
+  `read`'s two); the search state in `cache_read`; `idle` (rule 3) called in
+  `cache_read`'s fill, `bus_read`, `write_cycles` and `dma_read_unit`; the
+  `access_width` a callback reads; `Options.read_cycles` (default true; false
+  leaves all three out; idle cycles only in master mode).
+- `src/bsc.rs`: `idles` from WCR's IW bits (11 as 2, 2 after reset);
+  `idle_area`/`idle_from` (the reference's chip fields `_idle_area`/`_idle_from`,
+  kept here on the BSC so `bsc.bus_released()` clears the area itself), appended
+  to the BSC's internal state (layout 3); `forget_times`.
+- `src/cpu.rs`, `src/pipeline.rs`, `src/bus.rs`, `src/state.rs`: `access_width` in
+  `BusContext`; `restore_state` clears the last read and `forget_times`, and a
+  state without pipeline data drops the clocks of what was in flight (`e161b01`:
+  `wb_end`, `ccr_at`, `p_mm_end`); a state loaded into a chip that makes no idle
+  cycles has the area cleared; `STATE_VERSION` 3.
+- `src/read_cycles_tests.rs` (`#[cfg(test)]`, compiled with the crate because it
+  calls `_read_fetch`, `_tas8`, `_dma_read` and the in-flight clocks a host does
+  not see): the reference's `tests/test_read_cycles.py` (25 functions, 54 cases)
+  and `tests/test_state.py`'s
+  `test_a_state_built_by_hand_drops_the_clocks_of_what_was_in_flight`.
+- `tests/rung0.rs`: the speed loop at the reference's states (490,014 cache off
+  and 266,596 cache on over 200,000 steps; before 378,287 and 266,590), the wait
+  states 11 (rule 1's state included), RTCOR H'5B for the refresh-boundary case
+  without the cache, layout 3.
+- `scripts/make_scenarios.py`: the `rc-*` family (the reference's
+  `read_cycle_scenarios.py`: 26 fixed + 40 `rcrand` x `-plain`/`-fresh` = 106
+  scenarios); `figure_scenario` and the `pipeline-*` built on it take
+  `read_cycles: false` as the reference's `_board` does.
+- `scripts/reference_trace.py`, `src/bin/sh2-trace.rs`: the `read_cycles` option.
+- `scripts/rung3.sh`, `scripts/rung3i.sh`: the `rc-*` family in rungs 3 and 3i;
+  the `rcrand` plain/fresh pairs checked as the trap's are (40 of 40).
+- `scripts/seeded_faults.py`: the reference's 47 read-cycle faults where they have
+  a Rust place (45 new; "a trap's third fetch is not made" and "... in a slot
+  that is over" are the two trap faults already here), 206 listed; TAS.B's MA
+  fault re-anchored to `through_read`.
+
+Gate, 2026-12-25 18:15:25-18:38:41 UTC (1,392.71 s, job-budget slot 1, cpus 8-15,
+8 GiB cap with `--ulimit-v-kb 12582912` so the reported wasm speed could run; peak
+8,192.2 MiB, oom 0; PyPy 3.11; load 17.34 13.81 10.80 at the start), at `70a0c1b` (docs
+follow):
+
+- `FAULTS=1 JOBS=4 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo
+  test passed (65); rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and
+  lockstep identical; rung 2 four full replays, the reference's counts unchanged
+  (BC Racers 30,164,032 instructions, 25,200 interrupts injected,
+  mame-interrupt-after-ldc=58; Doom 34,555,701 / 80 / -; Knuckles' Chaotix
+  32,543,515 / 61 / dma-writes=1387; Virtua Racing Deluxe 31,791,810 / 0 / -),
+  and their 2,000,000-instruction prefix locksteps identical (BC Racers 6,926,880
+  bus callbacks, the other three 6,726,309: the read cycles move refresh and idle
+  timing); rung 3 268 of 268, 44 of 44 and 106 of 106 (62,250 lines), trap
+  plain/fresh 20 of 20 and rcrand plain/fresh 40 of 40; rung 4 204 of 204; rung 5
+  115 of 115 and 50 of 50; rung 3i 803 of 803 (92,574 lines); rung 6 **201 of 201
+  counted faults caught** (206 listed; 5 equivalent, not counted: 101, 104, 130,
+  "MOV.L @Rm+,Rm increments too", "BSRF writes PR before reading Rm"; first catches
+  cargo test 98, rung 0 7, rung 1 18, rung 3 24, rung 4 12, rung 5 36, rung 3i 5,
+  rung 3 (hang) 1); **ladder passed**. Speed reported (load ~12): native best 58.9 /
+  51.0 / 47.0 / 57.2 M instructions/s (off / on / 32X off / 32X on); wasm under Node
+  22.19.0 37.6 / 43.4 M.
 
 ## The repin to sh2-python `d95d35b` (2026-12-25): the third instruction's fetch of TRAPA and undefined code, in its own slot
 

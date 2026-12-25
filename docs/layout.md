@@ -17,7 +17,8 @@ decode table; `bench.rs`, `wasm.rs` and `src/bin/` are tools of this repository.
   (`src/dispatch.rs`), the decode table generated from the reference's (`src/decode.rs`,
   `scripts/gen_decode.py`).
 - The board's two callables are the `Bus` trait; inside a callback the board sees the
-  chip's clock, wait, `cycle_states` and pins through a `BusContext` (copied back after).
+  chip's clock, wait, `cycle_states`, `access_width` (the width of the access the cycle
+  belongs to; read only) and pins through a `BusContext` (copied back after).
   The FTI pin (the FRT's input capture, request S1) is driven with
   `chip.set_fti(level, Some(clock))` (the reference's `set_fti(level, clock)`; `None` is
   the chip's own clock), or by changing `pins.fti` inside a callback, an edge at the
@@ -29,6 +30,15 @@ decode table; `bench.rs`, `wasm.rs` and `src/bin/` are tools of this repository.
   splits are helpers in `src/module.rs`.
 - Two seams replace methods the reference's tests and replay patch: `free_fetch`
   (`chip._place`, its "as drawn" figures) and `dmac_run_disabled` (`chip.dmac.run`).
+- The reference's `_idle_area` and `_idle_from` (the last external read, for the idle
+  cycles) live on `Bsc` here (`bsc.idle_area`, `bsc.idle_from`), not on the chip: the
+  reference's `BSC.bus_released()` clears the chip's field through `self.chip`, which a
+  Rust `Bsc` cannot reach, so `chip.bsc.bus_released()` clears the field itself. They are
+  still serialised in the BSC's `internal` list (the chip's state layout 3).
+- `src/read_cycles_tests.rs` is the one test module inside `src/` (`#[cfg(test)]`): the
+  reference's `tests/test_read_cycles.py` and one `tests/test_state.py` test call methods
+  a Rust host does not see (`_read_fetch`, `_tas8`, `_dma_read`, the in-flight clocks), so
+  they run as unit tests of the crate.
 - Python's unbounded integers: `i64` clocks and slots, `i128` in the divider.
 
 The reference's `debug.py`, `trace.py`, `console.py` and `__main__` are tools, not

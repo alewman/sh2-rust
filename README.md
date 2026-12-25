@@ -19,11 +19,13 @@ whole 32X or Saturn.
 
 ## What works, and what does not
 
-**Works.** The reference's chip at its commit `d95d35b`, but for one hook (below): all 142
+**Works.** The reference's chip at its commit `f6669f2`, but for one hook (below): all 142
 instruction forms, delay slots, exceptions, interrupts; the cache; the bus state controller
-(ordinary and synchronous-DRAM cycles, refresh, the write buffer); the interrupt and DMA
-controllers, divider, timer, watchdog, serial port, sleep and standby; both timing levels; a
-disassembler; save states that load into a fresh chip.
+(ordinary and synchronous-DRAM cycles, refresh, the write buffer, the idle cycles after a
+read); the read cycles' extra state and a miss's search state (HM 7.11.2, 7.9; on by default,
+`Options::read_cycles = false` leaves them out); the interrupt and DMA controllers, divider,
+timer, watchdog, serial port, sleep and standby; both timing levels; a disassembler; save
+states that load into a fresh chip.
 
 **Not here.** The reference's debugger, console and trace tools. Its fetch filter (an optional
 hook a board can set to transform fetched instructions, added at its commit `d4afab5`) has no
@@ -70,14 +72,16 @@ fn main() {
     let mut states = chip.step(); // one instruction; returns the clock states it took
     assert_eq!(chip.r[0], 42);
     states += chip.step();
-    assert_eq!((chip.r[0], states), (43, 11)); // 6 + 5: each fetch here is a two-state bus cycle
+    assert_eq!((chip.r[0], states), (43, 13)); // 7 + 6: each fetch is a two-state bus cycle, one state late
 }
 ```
 
 The host owns the memory and implements `Bus`, called once for each bus cycle the chip makes
-outside itself; through the `BusContext` a callback sees the chip's clock and pins and can add
-wait states. `default-features = false` leaves out two crates only the checking tools need. Rust
-1.85 or newer. It is the same program as in the reference's README.
+outside itself; through the `BusContext` a callback sees the chip's clock, the pins and the
+width of the access the cycle belongs to (`access_width`), and can add wait states.
+`Options { read_cycles: false, .. }` leaves out the read cycles of HM 7.11.2 and 7.9 (the
+reference's timing before 2026-12-24). `default-features = false` leaves out two crates only the
+checking tools need. Rust 1.85 or newer. It is the same program as in the reference's README.
 
 ## How it is tested, and what each test proves
 
@@ -91,15 +95,15 @@ whole chip state must be identical. They do not show that either matches the chi
 | 0 | the decode table and every table entry for all 65,536 instruction words | 66,078 lines identical |
 | 1 | the reference's 16,600 single-instruction cases (their answers: two other emulators and the manuals) | 16,600 of 16,600 |
 | 2 | the reference's replay of MAME 0.285 traces of four 32X games, 129 million instructions | no unexplained difference, and the first 2,000,000 of each identical side by side |
-| 3, 4 | every pipeline figure of Hitachi's manual; the cache, write buffer and timer programs; the trap's third fetch | 268, 44 and 204 scenarios identical |
+| 3, 4 | every pipeline figure of Hitachi's manual; the cache, write buffer and timer programs; the trap's third fetch; the read cycles (HM 7.11.2, 7.9) | 268, 44 and 106, and 204 scenarios identical |
 | 5 | generated programs with random interrupts, DMA, resets and save states, and hand-written edge cases | 165 scenarios identical |
-| 3i | rungs 3 to 5 again at the coarser timing level | 697 scenarios identical |
-| 6 | 161 one-line faults put into the code on purpose, one at a time | 156 of 156 counted were caught; 5 change nothing visible |
+| 3i | rungs 3 to 5 again at the coarser timing level | 803 scenarios identical |
+| 6 | 206 one-line faults put into the code on purpose, one at a time | 201 of 201 counted were caught; 5 change nothing visible |
 
-All were last run in full on 2026-12-25 (reference `d95d35b`). Two of the faults hang instead of failing and are stopped by a time limit. [docs/status.md](docs/status.md) has every command and count.
+All were last run in full on 2026-12-25 (reference `f6669f2`). Two of the faults hang instead of failing and are stopped by a time limit. [docs/status.md](docs/status.md) has every command and count.
 
 ```console
-cargo test --release      # 39 tests, needs nothing else
+cargo test --release      # 65 tests, needs nothing else
 scripts/ladder.sh         # format, lints, tests, rungs 0 to 5 and 3i; needs the reference (below)
 FAULTS=1 scripts/ladder.sh   # the same, then rung 6
 ```
@@ -118,7 +122,7 @@ transcribes it line by line and must match it on every bus cycle; the fast one (
 makes that faster without changing a cycle; a turbo one (sh2-rust-turbo) may reorder work but
 must keep everything a game or player can observe. So a wrong behaviour found here is not fixed
 here: it is reported to sh2-python with a way to reproduce it, fixed there, and carried down.
-This crate transcribes sh2-python commit `d95d35b` (`scripts/env.sh`). saturn-rust builds on this
+This crate transcribes sh2-python commit `f6669f2` (`scripts/env.sh`). saturn-rust builds on this
 crate at `83789b0`; sega32x-rust builds on an earlier revision (docs/status.md); sh2-rust-fast
 merges from this repository. None of those three, nor sh2-rust-turbo, is public yet.
 
