@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Status
 
-The current state first (written 2026-12-22 for commit `d74371c`), then the log: one section for
+The current state first (written 2026-12-25), then the log: one section for
 each change carried down from sh2-python, newest first, each kept as it was written with its
 run. Where the log and the table differ, the table is right. "The reference" is sh2-python, the
 Python specification; "the pin" is the reference commit this crate transcribes
@@ -15,16 +15,16 @@ evidence about the real chip: that is the reference's docs/validation.md.
 
 | Check | Command | Count | Commit (reference) | Date |
 | --- | --- | --- | --- | --- |
-| Format and lints | in `scripts/ladder.sh` | clean | `83789b0` (`19249d5`) | 2026-12-20 |
-| `cargo test` | `cargo test --release` | 25 passed (rung0.rs 18, frt_capture.rs 4, rung3i.rs 3) | `d74371c` | 2026-12-22 |
-| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `dbedcb1` (`19249d5`) | 2026-12-23 |
-| Rung 3: pipeline figures and programs | `scripts/rung3.sh` | 268 of 268 scenarios identical | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `83789b0` (`19249d5`) | 2026-12-20 |
-| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | the commit that adds `edge-divu-overflow-interrupt` (`19249d5`) | 2026-12-23 |
-| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 697 of 697 | the same | 2026-12-23 |
-| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 1` | 145 listed; 140 of 140 counted caught, two of them as hangs; 5 noted as changing nothing visible | the same | 2026-12-23 |
+| Format and lints | in `scripts/ladder.sh` | clean | `a725392` (`042d60f`) | 2026-12-25 |
+| `cargo test` | `cargo test --release` | 38 passed (rung0.rs 29, frt_capture.rs 3, rung3i.rs 3, standby_instruction.rs 3) | `a725392` | 2026-12-25 |
+| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `a725392` (`042d60f`) | 2026-12-25 |
+| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `a725392` (`042d60f`) | 2026-12-25 |
+| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `a725392` (`042d60f`) | 2026-12-25 |
+| Rung 3: pipeline figures and programs | `scripts/rung3.sh` | 268 of 268 scenarios identical | `a725392` (`042d60f`) | 2026-12-25 |
+| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `a725392` (`042d60f`) | 2026-12-25 |
+| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | `a725392` (`042d60f`) | 2026-12-25 |
+| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 697 of 697 | `a725392` (`042d60f`) | 2026-12-25 |
+| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 160 listed; 155 of 155 counted caught, two of them as hangs; 5 noted as changing nothing visible | `a725392` (`042d60f`) | 2026-12-25 |
 
 That scenario is a DIVU overflow whose interrupt nothing else requests (the reference's
 `test_divu_overflow_requests_its_interrupt`), with a fault of its own, 145; the whole ladder was
@@ -62,9 +62,9 @@ none was stale here.
 
 ## Upstream and downstream
 
-| Who | State on 2026-12-22 | Read from |
+| Who | State on 2026-12-25 | Read from |
 | --- | --- | --- |
-| sh2-python (upstream) | this crate transcribes `19249d5`, its `main` | `scripts/env.sh` |
+| sh2-python (upstream) | this crate transcribes `042d60f`, in its `main` (`f6669f2`; later commits not yet carried) | `scripts/env.sh` |
 | waiting to travel down | the reference's fetch filter (its request S2, `d4afab5`, 2026-12-07) is inside the pin's history but has no counterpart in `src/`. It is an optional hook, absent by default, so no rung exercises it | a search of `src/` for it, 2026-12-22 |
 | sh2-rust-fast | merges from this repository; its history contains `83789b0` | `git merge-base --is-ancestor` |
 | sh2-rust-turbo | merges from sh2-rust-fast; its local history did not contain `83789b0` | `git cat-file` in its checkout |
@@ -90,6 +90,64 @@ each carried. This documentation pass (2026-12-22) is on `main`.
 
 Each section below was written at the time of its change and is kept as written, apart from one
 host name replaced by "the author's machine" on 2026-12-22.
+
+## The repin to sh2-python `042d60f` (2026-12-25): RSTCSR keys, WTCNT at TME = 0, read-latched flags, OCRA/OCRB read directly, NMIF, and a state's layout number
+
+**The pin is sh2-python `042d60f9bb1dbaad05050a625cc9094a2719190a`** (`scripts/env.sh`).
+`19249d5..042d60f` carries sh2-python's U16, the review sitting of 2026-12-23 (the SH-2
+half of the Saturn board's decisions 7-70 to 7-83):
+- S2, RSTCSR keys (`src/wdt.rs`): H'5A writes RSTE and RSTS and leaves WOVF; H'A5 with
+  H'00 clears WOVF and leaves them (DOC: HM 12.2.4, figure 12.3; OBSERVED alike on Ymir
+  0.4.3 and Mednafen 1.32.1). Until 2026-12-23 the two keys were swapped here.
+- S1, WTCNT at TME = 0 (`src/wdt.rs`): a WTCSR write with TME = 0 sets WTCNT to 0, and
+  with TME = 0 the counter is held at H'00 so a WTCNT write then does not stay (DOC: HM
+  12.2.1, 12.2.2; OBSERVED alike on both emulators; HYPOTHESIS for the chip).
+- S5, OVF and WOVF (`src/wdt.rs`): each clears only when 0 is written after it was read
+  as 1 (DOC: HM 12.2.2, 12.2.3); the fields `ovf_read` and `wovf_read` join the WDT's
+  internal state, now 3 values: `clock, ovf_read, wovf_read`.
+- S6, a watchdog overflow with RSTE = 0 (`src/wdt.rs`): WTCSR 18h, WTCNT 0 and
+  `ovf_read` 0, so the timer stops after one overflow (DOC: HM 12.2.3, 12.4.5; OBSERVED
+  on Mednafen; Ymir counts on).
+- S4, OCRA and OCRB reads (`src/frt.rs`): read directly, both bytes, TEMP untouched (DOC:
+  HM 11.3); writes still go through TEMP.
+- S5, read latches (`src/frt.rs`, `src/dmac.rs`, `src/sci.rs`): `flags_read`,
+  `ae_nmif_read`, `te_read` and `ssr_read` drop a flag when it is cleared, so a flag set
+  again must be read again (DOC: HM 9.2.4, 9.2.7, 11.2.4, 12.2.2, 12.2.3, 13.2.7).
+- S3, NMIF (`src/core.rs`, `src/instruction.rs`, `src/dmac.rs`): an NMI sets
+  DMAOR.NMIF and stops the channels at a step boundary, the DMAC running or idle, but not
+  the NMI that ends standby (DOC: HM 9.2.7, 9.3.8, 9.5 note 3; OBSERVED for the idle case
+  on Mednafen 1.32.1, Ymir 0.4.3 leaves NMIF 0; HYPOTHESIS for the standby edge). Until
+  2026-12-23 NMIF was never set.
+- State (`src/state.rs`, `src/cpu.rs`): `ChipState` has a layout number, `version`
+  (`STATE_VERSION = 2`); `restore_state` returns `Err` for another layout before it
+  writes anything. The FRT no longer takes a two-value state.
+- Tests: `tests/test_modules.py`'s new cases, `tests/test_state.py`'s NMI cases and
+  `tests/test_standby_instruction.py` are transcribed in `tests/rung0.rs` (29 tests) and
+  `tests/standby_instruction.rs`; `tests/frt_capture.rs` drops its layout-1 case.
+  `scripts/seeded_faults.py`: the stale WDT, FRT and DMAC texts repaired, 17 faults added
+  (160 listed), one or more for each rule above.
+
+Gate, 2026-12-25 (02:24:50-02:43:47 UTC, 1,137 s, job-budget slot 2, 8 GiB cap; PyPy 3.11 as
+the reference interpreter; load 9-14):
+
+- `FAULTS=1 JOBS=4 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo test
+  passed (38); rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and lockstep
+  identical; rung 2 four full replays (BC Racers 30,164,032 instructions, 25,200
+  interrupts injected, attributed `mame-interrupt-after-ldc=58`; Doom 34,555,701, 80,
+  none; Knuckles' Chaotix 32,543,515, 61, `dma-writes=1387`; Virtua Racing Deluxe
+  31,791,810, 0, none) and their 2,000,000-instruction prefix locksteps identical (BC
+  Racers 6,920,644 bus callbacks, the other three 6,721,083); rung 3 268 of 268; rung 4
+  204 of 204; rung 5 115 of 115 and 50 of 50; rung 3i **697 of 697**; rung 6 **155 of
+  155 counted faults caught** (160 listed; 5 equivalent, not counted: 101, 104, 130, and
+  "MOV.L @Rm+,Rm increments too" and "BSRF writes PR before reading Rm"; first catches
+  cargo test 48, rung 0 7, rung 1 20, rung 3 15, rung 4 15, rung 5 37, rung 3i 11, cargo
+  test (hang) 1, rung 3 (hang) 1). Every gate rung passed. The script exited 1 only at
+  its last step, the reported-only speed report's wasm part: Node's WebAssembly
+  instantiate failed to allocate memory inside the 8 GiB job-budget limit (peak 8,192
+  MiB), so no "ladder: passed" line was printed. The wasm speed was rerun outside the
+  budget (2026-12-25 02:45Z, load ~9-12): best 23.7 M instructions/s cache off, 34.0 M on
+  (median 22.0 / 30.9 M); the native runs before the failure, at load ~13: best 52.1 /
+  63.6 / 46.3 / 54.9 M (off / on / 32X off / 32X on). Reported, not a gate.
 
 ## The repin to sh2-python `19249d5` (2026-12-19): a word at CCR reads it in both bytes and writes its lower byte
 
