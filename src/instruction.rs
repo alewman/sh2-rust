@@ -73,8 +73,21 @@ const ILLEGAL: usize = 2;
 pub enum Timing {
     /// PM section 7's stage scheduler (pipeline.rs): the default.
     Pipeline,
+    /// The instruction level and the stalls one instruction leaves the next (middle.rs).
+    Middle,
     /// Each instruction its PM table 7.2 states plus its accesses' extra states (this file).
     Instruction,
+}
+
+impl Timing {
+    /// The level's name, as the reference's ``ChipState.timing`` and ``timing="..."`` name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Timing::Pipeline => "pipeline",
+            Timing::Middle => "middle",
+            Timing::Instruction => "instruction",
+        }
+    }
 }
 
 impl<B: Bus> Sh7604<B> {

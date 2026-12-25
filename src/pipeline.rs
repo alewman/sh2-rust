@@ -332,6 +332,7 @@ impl<B: Bus> Sh7604<B> {
         self.p_start = self.clock;
         self.p_fetch_line = -1;
         self.p_lu_dest = 0;
+        self.p_lu_slot = -1;
         self.fl0 = -1;
         self.fl1 = -1;
         let target = self.delay_target;
@@ -500,6 +501,10 @@ impl<B: Bus> Sh7604<B> {
             // The instruction level's (instruction.rs), as the reference binds it.
             return self.ma_next_instruction();
         }
+        if self.timing == crate::instruction::Timing::Middle {
+            // The middle level's (middle.rs), as the reference binds it.
+            return self.ma_next_middle();
+        }
         if self.p_ma_open >= 0 {
             self.ma_close();
         }
@@ -624,6 +629,8 @@ impl<B: Bus> Sh7604<B> {
             out.push(self.p_ma[i]);
             out.push(self.p_lu[i] as i64);
         }
+        // Not ``pc`` when the host has moved the PC since the last step.
+        out.push(self.p_pc as i64);
         out
     }
 
@@ -659,6 +666,6 @@ impl<B: Bus> Sh7604<B> {
         }
         self.p_ma_left = 0;
         self.p_ma_open = -1;
-        self.p_pc = self.pc;
+        self.p_pc = ring_values[48] as u32;
     }
 }

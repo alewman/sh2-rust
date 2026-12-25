@@ -564,8 +564,9 @@ fn main() {
             observe: o.get("observe").map(truthy).unwrap_or(false),
             timing: match o.get("timing").and_then(|v| v.as_str()) {
                 None | Some("pipeline") => Timing::Pipeline,
+                Some("middle") => Timing::Middle,
                 Some("instruction") => Timing::Instruction,
-                Some(other) => panic!("timing must be \"pipeline\" or \"instruction\", not {other}"),
+                Some(other) => panic!("timing must be \"pipeline\", \"middle\" or \"instruction\", not {other}"),
             },
             sdram_refresh: o.get("sdram_refresh").map(truthy).unwrap_or(true),
             read_cycles: o.get("read_cycles").map(truthy).unwrap_or(true),

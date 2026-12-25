@@ -31,6 +31,8 @@ echo "== rung 5"
 for seed in 1 2; do SEED=$seed "$ROOT/scripts/rung5.sh" | tail -2; done
 echo "== rung 3i"
 "$ROOT/scripts/rung3i.sh" | tail -2
+echo "== rung 3m"
+"$ROOT/scripts/rung3m.sh" | tail -2
 if [ "${FAULTS:-0}" = 1 ]; then
     echo "== rung 6"
     python3 "$ROOT/scripts/seeded_faults.py" --jobs "${FAULT_JOBS:-4}" | tail -4

@@ -100,6 +100,11 @@ impl<B: Bus> Sh7604<B> {
             // this one on chips built with ``timing="instruction"``.
             return self.step_instruction();
         }
+        if self.timing == Timing::Middle {
+            // The middle level (middle.rs): the reference binds its step over this one on
+            // chips built with ``timing="middle"``.
+            return self.step_middle();
+        }
         let start = self.clock;
         if self.pc != self.p_pc {
             // The host moved the PC (a test, a replay's resync): the pipeline's fetches
@@ -334,6 +339,10 @@ impl<B: Bus> Sh7604<B> {
         if self.timing == Timing::Instruction {
             // The instruction level's (instruction.rs), as the reference binds it.
             return self.exception_instruction(vector, saved_pc, level, sequence, external);
+        }
+        if self.timing == Timing::Middle {
+            // The middle level's (middle.rs), as the reference binds it.
+            return self.exception_middle(vector, saved_pc, level, sequence, external);
         }
         let plan = self.exception_plans[sequence];
         self.advance(self.p_next_ex - 1);

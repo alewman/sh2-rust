@@ -262,6 +262,53 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("the read cycles: off by default", "cpu.rs", "            read_cycles: true,\n", "            read_cycles: false,\n"),
     ("the read cycles: read_cycles=False keeps the extra state", "cpu.rs", "            read_extra: if read_cycles { 1 } else { 0 },", "            read_extra: 1,"),
     ("the read cycles: read_cycles=False keeps the idle states", "cpu.rs", "            idle_cycles: read_cycles && options.mode == Mode::Master,", "            idle_cycles: options.mode == Mode::Master,"),
+    # -- the middle timing level (sh2-python 5738e25, docs/middle-level.md; tests in
+    # src/middle_tests.rs and rung 3m's lockstep) --
+    ("middle: the last MA is not carried", "middle.rs",
+     "self.p_lu_slot = if mas.last() == Some(&(1 + stall)) { 1 } else { 0 };", "self.p_lu_slot = 0;"),
+    ("middle: the carried values are not in a loaded state", "pipeline.rs",
+     "        self.p_mm_end = values[6];\n        self.p_lu_dest = values[7] as u32;\n        self.p_lu_slot = values[8];",
+     "        self.p_mm_end = 0;\n        self.p_lu_dest = 0;\n        self.p_lu_slot = 0;"),
+    ("middle: the loaded register is not carried", "middle.rs",
+     "self.p_lu_dest = tables.load_dest[op as usize];", "self.p_lu_dest = 0;"),
+    ("middle: the multiplier's end is not carried", "middle.rs",
+     "self.p_mm_end = opened + took + plan.mm;", ""),
+    ("middle: the multiplier's end is that of its MA", "middle.rs",
+     "self.p_mm_end = opened + took + plan.mm;", "self.p_mm_end = opened + took;"),
+    ("middle: no load-use split", "middle.rs",
+     "self.tables.uses[op as usize] & self.p_lu_dest != 0", "false"),
+    ("middle: no split with a fetch", "middle.rs",
+     "(middle_new(pc, target) && plan.stall == 0)", "false"),
+    ("middle: a split where the next ID is held", "middle.rs",
+     "(middle_new(pc, target) && plan.stall == 0)", "middle_new(pc, target)"),
+    ("middle: a slot's fetch by its own address", "middle.rs",
+     "    if target >= 0 {\n        target & 2 != 0\n    } else {\n        pc & 2 == 0\n    }", "    pc & 2 == 0"),
+    ("middle: no split inside an instruction", "middle.rs",
+     "self.m_split = if new && stall != 0 && plain { stall } else { -1 };", "self.m_split = -1;"),
+    ("middle: MAC at table 7.2's 3 states", "middle.rs",
+     "let mut states = if plain { 1 + stall } else { tables.states[op as usize] };",
+     "let mut states = tables.states[op as usize];"),
+    ("middle: the accesses back to back", "middle.rs",
+     "        self.clock = self.p_ex + slot + self.i_extra;\n        self.i_open = self.clock;",
+     "        self.i_open = self.clock;"),
+    ("middle: the clock does not step back", "middle.rs",
+     "self.clock = ex + states + self.i_extra;", "self.clock = self.clock.max(ex + states + self.i_extra);"),
+    ("middle: a fetch pays its first state", "middle.rs",
+     "                self.clock -= 1; // its first state is under an earlier instruction's slot\n", ""),
+    ("middle: a moved PC keeps the carried values", "middle.rs",
+     "            self.fl1 = -1;\n            self.p_lu_slot = 0;\n        }", "            self.fl1 = -1;\n        }"),
+    ("middle: an exception keeps them", "middle.rs",
+     "        self.exception_instruction(vector, saved_pc, level, sequence, external);\n        self.p_lu_slot = 0;",
+     "        self.exception_instruction(vector, saved_pc, level, sequence, external);"),
+    ("middle: a refetch keeps them", "pipeline.rs",
+     "        self.p_lu_dest = 0;\n        self.p_lu_slot = -1;\n        self.fl0 = -1;", "        self.p_lu_dest = 0;\n        self.fl0 = -1;"),
+    ("a state forgets that the host moved the PC", "pipeline.rs",
+     "self.p_pc = ring_values[48] as u32;", "self.p_pc = self.pc;"),
+    ("middle: a state does not name its level", "cpu.rs",
+     "            timing: self.timing.name().to_string(),\n", ""),
+    ("middle: another level's state is taken", "cpu.rs",
+     "if !state.pipeline.is_empty() && !state.timing.is_empty() && state.timing != self.timing.name() {",
+     "if false {"),
 )  # fmt: skip
 
 # Faults whose change no program can observe (methodology: noted, not counted).
@@ -277,7 +324,7 @@ EQUIVALENT = {
     "must come before the FRT and WDT reset (docs/status.md, 2026-12-23)",
 }
 
-RUNGS = ("cargo test", "rung 0", "rung 1", "rung 3", "rung 4", "rung 5", "rung 3i", "rung 2 prefix")
+RUNGS = ("cargo test", "rung 0", "rung 1", "rung 3", "rung 4", "rung 5", "rung 3i", "rung 3m", "rung 2 prefix")
 
 
 def apply(worker: Path, fault: tuple | None) -> None:
@@ -358,6 +405,7 @@ def judge(worker: Path, label: str, control: bool = False) -> str | None:
         ("rung 4", [str(scripts / "rung4.sh")], rung_env),
         ("rung 5", [str(scripts / "rung5.sh")], rung_env),
         ("rung 3i", [str(scripts / "rung3i.sh")], rung_env),
+        ("rung 3m", [str(scripts / "rung3m.sh")], rung_env),
         ("rung 2 prefix", [str(scripts / "rung2.sh")], {**rung_env, "BIN": str(release), "FULL": "0", "PREFIX": "300000"}),
     ]  # fmt: skip
     for rung, cmd, step_env in steps:

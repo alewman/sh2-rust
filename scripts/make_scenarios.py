@@ -63,8 +63,9 @@ def words(ws: list[int]) -> str:
 
 
 #: Chip options added to every scenario written, and the prefix of its name: rung 3i's
-#: ``--timing instruction`` (and ``--no-refresh``) runs the same families at the reference's
-#: instruction level (its instruction.py) and without SDRAM refresh.
+#: ``--timing instruction``, rung 3m's ``--timing middle`` (and ``--no-refresh``) run the
+#: same families at the reference's instruction or middle level (its instruction.py,
+#: middle.py) and without SDRAM refresh.
 EXTRA_OPTIONS: dict = {}
 PREFIX = ""
 
@@ -1135,13 +1136,13 @@ def main() -> int:
     parser.add_argument("--fuzz", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "s1", "trap", "rc"), action="append")
-    parser.add_argument("--timing", choices=("pipeline", "instruction"), default="pipeline")
+    parser.add_argument("--timing", choices=("pipeline", "middle", "instruction"), default="pipeline")
     parser.add_argument("--no-refresh", action="store_true", help="sdram_refresh=False")
     args = parser.parse_args()
     global PREFIX
     if args.timing != "pipeline":
         EXTRA_OPTIONS["timing"] = args.timing
-        PREFIX = "i-"
+        PREFIX = "m-" if args.timing == "middle" else "i-"
     if args.no_refresh:
         EXTRA_OPTIONS["sdram_refresh"] = False
         PREFIX += "nr-"

@@ -850,7 +850,7 @@ fn a_state_of_another_layout_is_refused_before_anything_is_written() {
         let mut fresh = bench::setup_32x(true);
         let before = fresh.chip.capture_state();
         let err = fresh.chip.restore_state(&old).unwrap_err();
-        assert_eq!(err, format!("a state of layout {version}, this core reads 3"));
+        assert_eq!(err, format!("a state of layout {version}, this core reads 4"));
         assert_eq!(fresh.chip.capture_state(), before);
         assert_ne!(before, saved);
     }

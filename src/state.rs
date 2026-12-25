@@ -10,8 +10,9 @@ use crate::module::ModuleState;
 /// Raised when what a [`ChipState`] holds changes: ``internal``'s integers have no names,
 /// so a state of another layout cannot be read. 1 stands for every state from before the
 /// number (until 2026-12-23); 2 has the watchdog's two read latches; 3 the bus
-/// controller's last read, for the idle cycles.
-pub const STATE_VERSION: u32 = 3;
+/// controller's last read, for the idle cycles; 4 the timing level by name, and in
+/// ``pipeline`` the PC its slots belong to (a host may move ``pc`` before the capture).
+pub const STATE_VERSION: u32 = 4;
 
 /// The SH7604 at a step boundary.
 ///
@@ -37,6 +38,11 @@ pub const STATE_VERSION: u32 = 3;
 ///
 /// ``version`` is the layout ([`STATE_VERSION`]); ``restore_state`` refuses any other
 /// before it writes anything.
+///
+/// ``timing`` is the level the chip ran at (``"pipeline"``, ``"middle"``,
+/// ``"instruction"``): ``pipeline`` means something else at each, so ``restore_state``
+/// refuses a state with one from another level. Empty (a state built by hand) claims
+/// nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChipState {
     pub r: [u32; 16],
@@ -58,6 +64,7 @@ pub struct ChipState {
     pub dma_address_error: bool,
     pub internal: Vec<(&'static str, Vec<i64>)>,
     pub version: u32,
+    pub timing: String,
 }
 
 impl Default for ChipState {
@@ -82,6 +89,7 @@ impl Default for ChipState {
             dma_address_error: false,
             internal: Vec::new(),
             version: STATE_VERSION,
+            timing: String::new(),
         }
     }
 }

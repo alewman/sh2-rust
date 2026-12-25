@@ -33,6 +33,7 @@ pub mod harness;
 pub mod instruction;
 pub mod intc;
 pub mod logic;
+pub mod middle;
 pub mod module;
 pub mod multiply;
 pub mod pipeline;
@@ -45,6 +46,8 @@ pub mod transfer;
 pub mod ubc;
 pub mod wdt;
 
+#[cfg(test)]
+mod middle_tests;
 #[cfg(test)]
 mod read_cycles_tests;
 

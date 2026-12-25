@@ -196,10 +196,12 @@ pub struct Options {
     pub undefined: u32,
     /// Call ``Bus::observe`` on every CPU access (the reference's ``observe=fn``).
     pub observe: bool,
-    /// ``Timing::Pipeline`` (the default: PM section 7's stage scheduler, pipeline.rs) or
-    /// ``Timing::Instruction`` (each instruction its PM table 7.2 states plus its accesses'
-    /// extra states, no scheduler: instruction.rs). Chosen per board, at construction; the
-    /// bus cycles are the same kinds in the same order at either level, their times differ.
+    /// ``Timing::Pipeline`` (the default: PM section 7's stage scheduler, pipeline.rs),
+    /// ``Timing::Middle`` (that, and the stalls one instruction leaves the next: middle.rs)
+    /// or ``Timing::Instruction`` (each instruction its PM table 7.2 states plus its
+    /// accesses' extra states, no scheduler: instruction.rs). Chosen per board, at
+    /// construction; the bus cycles are the same kinds in the same order at every level,
+    /// their times differ.
     pub timing: Timing,
     /// Whether the BSC makes its auto-refresh cycles (HM 7.5.7). Default true. False is a
     /// board's coarser profile: RTCNT and CMI still count, no refresh cycle is made and no
@@ -340,13 +342,17 @@ pub struct Sh7604<B: Bus> {
     /// The reference's ``hasattr(chip, "_bsc_due")``: false while the constructor runs.
     pub(crate) bsc_due_exists: bool,
 
-    // The timing level (instruction.rs): the default runs the pipeline level's code
-    // untouched; ``Timing::Instruction`` makes ``step``, ``ma_next`` and ``exception``
-    // take the instruction level's.
+    // The timing level (instruction.rs, middle.rs): the default runs the pipeline level's
+    // code untouched; ``Timing::Instruction`` and ``Timing::Middle`` make ``step``,
+    // ``ma_next`` and ``exception`` take their own.
     pub timing: Timing,
     pub(crate) exception_states: [i64; 3], // interrupt, address_error, illegal
     pub(crate) i_open: i64,
     pub(crate) i_extra: i64,
+    /// The middle level's plan while its handler runs, and the slot its own MA meets the
+    /// fetch of a new longword in (-1: none).
+    pub(crate) m_plan: Option<&'static Plan>,
+    pub(crate) m_split: i64,
 }
 
 /// Which module answers each address of H'FFFFFE00-H'FFFFFFFF (HM appendix B).
@@ -475,13 +481,16 @@ impl<B: Bus> Sh7604<B> {
             exception_states: [EXCEPTIONS[0].states, EXCEPTIONS[1].states, EXCEPTIONS[2].states],
             i_open: -1,
             i_extra: 0,
+            m_plan: None,
+            m_split: -1,
         };
         // The stage scheduler (pipeline.rs).
         chip.pipeline_reset();
-        // The timing level (instruction.rs): the default runs the pipeline level's code
-        // untouched; ``Timing::Instruction`` branches to its own three (core.rs ``step``
-        // and ``exception``, pipeline.rs ``ma_next``).
+        // The timing level (instruction.rs, middle.rs): the default runs the pipeline
+        // level's code untouched; ``Timing::Instruction`` and ``Timing::Middle`` branch to
+        // their own three (core.rs ``step`` and ``exception``, pipeline.rs ``ma_next``).
         chip.instruction_reset();
+        chip.middle_reset();
         chip
     }
 
@@ -842,14 +851,23 @@ impl<B: Bus> Sh7604<B> {
             dma_address_error: self.dma_address_error,
             internal,
             version: STATE_VERSION,
+            timing: self.timing.name().to_string(),
         }
     }
 
     /// Load a [`ChipState`] (registers, in-flight state, every module). One of another
-    /// layout is refused (``Err``) with the chip untouched.
+    /// layout is refused (``Err``) with the chip untouched; so is one with something in
+    /// flight that was saved at another timing level.
     pub fn restore_state(&mut self, state: &ChipState) -> Result<(), String> {
         if state.version != STATE_VERSION {
             return Err(format!("a state of layout {}, this core reads {}", state.version, STATE_VERSION));
+        }
+        if !state.pipeline.is_empty() && !state.timing.is_empty() && state.timing != self.timing.name() {
+            return Err(format!(
+                "a state of the \"{}\" level, this chip runs \"{}\"",
+                state.timing,
+                self.timing.name()
+            ));
         }
         self.r = state.r;
         self.sr = state.sr & SR_MASK;
