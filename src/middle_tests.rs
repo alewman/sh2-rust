@@ -136,12 +136,14 @@ fn turn(body: &[u16], level: Timing, opts: BoardOpts) -> f64 {
     let mut c = chip(&words, level, opts);
     let first = c.pc;
     let mut heads: Vec<i64> = Vec::new();
+    let mut steps = 0;
     while heads.len() < 44 {
         if c.pc == first && c.delay_target < 0 {
             heads.push(c.clock);
         }
         c.step();
-        assert!(c.clock < 40_000);
+        steps += 1;
+        assert!(c.clock < 40_000 && steps < 40_000, "the loop did not return to its head");
     }
     (heads[43] - heads[31]) as f64 / 12.0
 }
@@ -299,12 +301,18 @@ fn data_cycles_come_at_the_pipelines_intervals() {
             let opts = BoardOpts { offset, mirror: true, ..BoardOpts::new() };
             let mut c = chip(&words, level, opts);
             c.r[14] = 40;
+            let mut steps = 0;
             while c.r[14] > 20 {
                 c.step();
+                steps += 1;
+                assert!(steps < 10_000, "the loop did not count down");
             }
             c.bus.log.clear();
+            steps = 0;
             while c.r[14] > 5 {
                 c.step();
+                steps += 1;
+                assert!(steps < 10_000, "the loop did not count down");
             }
             let cycles: Vec<Entry> = c.bus.log.iter().copied().filter(|e| e.2 != 0).take(60).collect();
             let gaps: Vec<(i64, char, u32)> =
@@ -393,9 +401,13 @@ fn an_interrupts_pushes_come_early() {
         }
         c.bus.log.clear();
         c.irl = 8;
-        while c.bus.log.len() < 3 {
+        for _ in 0..1000 {
+            if c.bus.log.len() >= 3 {
+                break;
+            }
             c.step();
         }
+        assert!(c.bus.log.len() >= 3, "{level:?}: the handler's stores");
         assert!(c.bus.log[..3].iter().all(|e| e.1 == 'w'), "{level:?}");
         assert_eq!(c.bus.log[2].0 - c.bus.log[1].0, states, "{level:?}");
     }
