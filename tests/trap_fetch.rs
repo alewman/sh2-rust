@@ -45,8 +45,7 @@ fn a_trap_fetches_the_third_instruction_in_its_own_slot() {
             chip.step();
         }
         let log = chip.bus.log;
-        let fetches: Vec<u32> =
-            log.iter().filter(|e| e.0 == b'r' && e.1 >= 0x400).map(|e| e.1).collect();
+        let fetches: Vec<u32> = log.iter().filter(|e| e.0 == b'r' && e.1 >= 0x400).map(|e| e.1).collect();
         assert!(fetches[..4] == [0x1000, 0x1004, 0x2000, 0x2004]);
         assert!(fetches[2..].windows(2).all(|w| w[1] - w[0] == 4));
         let read = log.iter().position(|e| *e == (b'r', 0x1004)).unwrap();
