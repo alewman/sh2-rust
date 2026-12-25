@@ -15,16 +15,16 @@ evidence about the real chip: that is the reference's docs/validation.md.
 
 | Check | Command | Count | Commit (reference) | Date |
 | --- | --- | --- | --- | --- |
-| Format and lints | in `scripts/ladder.sh` | clean | `a725392` (`042d60f`) | 2026-12-25 |
-| `cargo test` | `cargo test --release` | 38 passed (rung0.rs 29, frt_capture.rs 3, rung3i.rs 3, standby_instruction.rs 3) | `a725392` | 2026-12-25 |
-| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `a725392` (`042d60f`) | 2026-12-25 |
-| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `a725392` (`042d60f`) | 2026-12-25 |
-| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `a725392` (`042d60f`) | 2026-12-25 |
-| Rung 3: pipeline figures and programs | `scripts/rung3.sh` | 268 of 268 scenarios identical | `a725392` (`042d60f`) | 2026-12-25 |
-| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `a725392` (`042d60f`) | 2026-12-25 |
-| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | `a725392` (`042d60f`) | 2026-12-25 |
-| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 697 of 697 | `a725392` (`042d60f`) | 2026-12-25 |
-| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 160 listed; 155 of 155 counted caught, two of them as hangs; 5 noted as changing nothing visible | `a725392` (`042d60f`) | 2026-12-25 |
+| Format and lints | in `scripts/ladder.sh` | clean | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| `cargo test` | `cargo test --release` | 39 passed (rung0.rs 29, frt_capture.rs 3, trap_fetch.rs 1, rung3i.rs 3, standby_instruction.rs 3) | `b52af6c` | 2026-12-25 |
+| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Rung 3: pipeline figures and programs; the trap's third fetch | `scripts/rung3.sh` | 268 of 268 and 44 of 44 scenarios identical; trap plain/fresh 20 of 20 pairs identical | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 697 of 697 | `b52af6c` (`d95d35b`) | 2026-12-25 |
+| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 161 listed; 156 of 156 counted caught, two of them as hangs; 5 noted as changing nothing visible | `b52af6c` (`d95d35b`) | 2026-12-25 |
 
 That scenario is a DIVU overflow whose interrupt nothing else requests (the reference's
 `test_divu_overflow_requests_its_interrupt`), with a fault of its own, 145; the whole ladder was
@@ -64,7 +64,7 @@ none was stale here.
 
 | Who | State on 2026-12-25 | Read from |
 | --- | --- | --- |
-| sh2-python (upstream) | this crate transcribes `042d60f`, in its `main` (`f6669f2`; later commits not yet carried) | `scripts/env.sh` |
+| sh2-python (upstream) | this crate transcribes `d95d35b`, in its `main` (`f6669f2`; later commits not yet carried) | `scripts/env.sh` |
 | waiting to travel down | the reference's fetch filter (its request S2, `d4afab5`, 2026-12-07) is inside the pin's history but has no counterpart in `src/`. It is an optional hook, absent by default, so no rung exercises it | a search of `src/` for it, 2026-12-22 |
 | sh2-rust-fast | merges from this repository; its history contains `83789b0` | `git merge-base --is-ancestor` |
 | sh2-rust-turbo | merges from sh2-rust-fast; its local history did not contain `83789b0` | `git cat-file` in its checkout |
@@ -90,6 +90,49 @@ each carried. This documentation pass (2026-12-22) is on `main`.
 
 Each section below was written at the time of its change and is kept as written, apart from one
 host name replaced by "the author's machine" on 2026-12-22.
+
+## The repin to sh2-python `d95d35b` (2026-12-25): the third instruction's fetch of TRAPA and undefined code, in its own slot
+
+**The pin is sh2-python `d95d35b3529effdf4d3042fb706662be800f65d7`** (`scripts/env.sh`).
+`05c1c1f..d95d35b` carries sh2-python's fix for the trap's third fetch (the read-cycles
+branch's first commit only; the two commits after it, a state without pipeline data and
+the read cycles, are not carried). PM figures 7.93 and 7.97 put the third instruction's
+IF beside the first EX, before the pushes. Until 2026-12-24 `retire` placed it after the
+sequence's memory accesses, when the slot was over: the bus cycle was missing at the trap
+and, if no later fetch overwrote the entry, made 64 slots later; a chip loading a state
+cleared the ring and never made it (the two then ran differently: 7 of 20 random programs
+of the trap family). The fault was shared with sh2-python 19249d5, so the lockstep alone
+did not see it.
+- `src/pipeline.rs`: `issue` places `ex` for `KIND_TRAP` (`else if p.kind == KIND_TRAP`);
+  `retire`'s last `else` loses its `if kind == KIND_TRAP { self.place(ex); }`.
+- `scripts/make_scenarios.py`: the `trap-*` family (4 fixed: TRAPA `C320h` and `FFFFh` at
+  4n and 4n + 2; 20 random programs x `-plain`/`-fresh` = 44 scenarios).
+- `scripts/rung3.sh`: generates and locksteps `external/scenarios/trap` (44 of 44) after
+  the 268, and checks that each `trap-seed-<n>-plain` trace equals its `-fresh` one (20 of
+  20 pairs; a fault both sides shared would pass the lockstep alone).
+- `tests/trap_fetch.rs`: `a_trap_fetches_the_third_instruction_in_its_own_slot` (the
+  reference's test_state.py test: both words, trap at 4n, fetches 1000, 1004, 2000, 2004
+  and the fetch before the push; it fails on the old source).
+- `scripts/seeded_faults.py`: "TRAPA overruns one fetch fewer" re-anchored to the new
+  line, and a new fault, "TRAPA's third fetch lands three slots early" (`self.place(ex)`
+  becomes `self.place(ex - 3)`), 161 listed.
+
+Gate, 2026-12-25 (02:48:56-03:08:56 UTC, 1,200 s, job-budget slot 2, 8 GiB cap with
+`--ulimit-v-kb 12582912` so the reported wasm speed could run; PyPy 3.11; load 9-14), at
+`b52af6c` (code same as the gated `96ee6e2`; docs follow):
+
+- `FAULTS=1 JOBS=4 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo test
+  passed (39); rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and lockstep
+  identical; rung 2 four full replays and their 2,000,000-instruction prefix locksteps
+  identical (BC Racers 6,920,644 bus callbacks, the other three 6,721,083); rung 3 268
+  of 268 and 44 of 44, trap plain/fresh 20 of 20; rung 4 204 of 204; rung 5 115 of 115
+  and 50 of 50 (seed 1 now 28,951 trace lines); rung 3i 697 of 697; rung 6 **156 of 156
+  counted faults caught** (161 listed; 5 equivalent, not counted: 101, 104, 130, "MOV.L
+  @Rm+,Rm increments too", "BSRF writes PR before reading Rm"; first catches cargo test
+  50, rung 0 7, rung 1 20, rung 3 17, rung 4 13, rung 5 36, rung 3i 11, cargo test (hang)
+  1, rung 3 (hang) 1); **ladder passed**. Speed reported (load ~13.6): native best 54.0 /
+  57.8 / 45.7 / 49.2 M instructions/s (off / on / 32X off / 32X on); wasm under Node
+  22.19.0 29.8 / 31.0 M.
 
 ## The repin to sh2-python `042d60f` (2026-12-25): RSTCSR keys, WTCNT at TME = 0, read-latched flags, OCRA/OCRB read directly, NMIF, and a state's layout number
 
