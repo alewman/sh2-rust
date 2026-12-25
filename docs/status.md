@@ -124,7 +124,7 @@ half of the Saturn board's decisions 7-70 to 7-83):
 - Tests: `tests/test_modules.py`'s new cases, `tests/test_state.py`'s NMI cases and
   `tests/test_standby_instruction.py` are transcribed in `tests/rung0.rs` (29 tests) and
   `tests/standby_instruction.rs`; `tests/frt_capture.rs` drops its layout-1 case.
-  `scripts/seeded_faults.py`: the stale WDT, FRT and DMAC texts repaired, 17 faults added
+  `scripts/seeded_faults.py`: the stale WDT, FRT and DMAC texts repaired, 15 faults added
   (160 listed), one or more for each rule above.
 
 Gate, 2026-12-25 (02:24:50-02:43:47 UTC, 1,137 s, job-budget slot 2, 8 GiB cap; PyPy 3.11 as
