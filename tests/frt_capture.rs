@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! The FRT's input capture on FTI (request S1), natively: the reference's
-//! tests/test_frt_capture.py cases that need more than the lockstep's operations (a
-//! layout-1 save state, the two-chip repro). Every other case of that file is a lockstep
-//! scenario (`scripts/make_scenarios.py`, `s1-*`, run by rungs 4 and 3i).
+//! tests/test_frt_capture.py cases that need more than the lockstep's operations (the
+//! two-chip repro). Every other case of that file is a lockstep scenario
+//! (`scripts/make_scenarios.py`, `s1-*`, run by rungs 4 and 3i).
 
 use sh2::harness::{Harness, Memory, AREA_SIZE};
-use sh2::{Bus, BusContext, ChipState, Options, Pins, Sh7604};
+use sh2::{Bus, BusContext, Options, Pins, Sh7604};
 
 const TIER: u32 = 0xFFFFFE10;
 const FTCSR: u32 = 0xFFFFFE11;
@@ -54,23 +54,6 @@ fn the_undriven_pin_keeps_the_frt_as_it_was() {
     let chip = bare();
     assert_eq!(chip.frt.internal(), vec![chip.frt.clock, 0, 0]);
     assert_eq!(chip.frt.next_event(), 0x10000 * 8); // the overflow, as before S1
-}
-
-#[test]
-fn a_layout_1_state_loads_with_the_pin_at_0_and_nothing_due() {
-    let mut chip = bare();
-    chip.set_fti(1, Some(0));
-    chip.set_fti(0, Some(30)); // due at 36
-    chip.clock = 32;
-    let state = chip.capture_state();
-    let frt = &state.internal.iter().find(|(name, _)| *name == "frt").unwrap().1;
-    assert_eq!(frt[2..], [0, 36]);
-    let mut old = bare();
-    old.set_fti(1, None);
-    let layout1 = ChipState { internal: vec![("frt", vec![32, 0])], clock: 32, ..ChipState::default() };
-    old.restore_state(&layout1);
-    assert!(old.frt.captures.is_empty());
-    assert_eq!(old.fti(), 0);
 }
 
 #[test]

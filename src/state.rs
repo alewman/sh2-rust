@@ -7,6 +7,11 @@
 
 use crate::module::ModuleState;
 
+/// Raised when what a [`ChipState`] holds changes: ``internal``'s integers have no names,
+/// so a state of another layout cannot be read. 1 stands for every state from before the
+/// number (until 2026-12-23); 2 has the watchdog's two read latches.
+pub const STATE_VERSION: u32 = 2;
+
 /// The SH7604 at a step boundary.
 ///
 /// ``r`` is R0-R15; ``pc`` the address of the next instruction; ``delay_target`` -1 or
@@ -28,6 +33,9 @@ use crate::module::ModuleState;
 /// missing from it (a state built by hand) keeps what the chip holds.
 /// [`Sh7604::capture_state_with`]`(false)`, the reference's per-step capture (its debugger's
 /// and trace's), leaves it empty.
+///
+/// ``version`` is the layout ([`STATE_VERSION`]); ``restore_state`` refuses any other
+/// before it writes anything.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChipState {
     pub r: [u32; 16],
@@ -48,6 +56,7 @@ pub struct ChipState {
     pub modules: Vec<(&'static str, ModuleState)>,
     pub dma_address_error: bool,
     pub internal: Vec<(&'static str, Vec<i64>)>,
+    pub version: u32,
 }
 
 impl Default for ChipState {
@@ -71,6 +80,7 @@ impl Default for ChipState {
             modules: Vec::new(),
             dma_address_error: false,
             internal: Vec::new(),
+            version: STATE_VERSION,
         }
     }
 }

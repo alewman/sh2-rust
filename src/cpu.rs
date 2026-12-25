@@ -44,7 +44,7 @@ use crate::module::{split_read, split_write, ModuleId, ModuleState, MODULES};
 use crate::pipeline::{plan_index, plans, Event, Plan, CLASSES, EXCEPTIONS, PR_BIT, RING};
 use crate::power::Power;
 use crate::sci::Sci;
-use crate::state::ChipState;
+use crate::state::{ChipState, STATE_VERSION};
 use crate::system::SR_MASK;
 use crate::ubc::Ubc;
 use crate::wdt::Wdt;
@@ -824,11 +824,16 @@ impl<B: Bus> Sh7604<B> {
             modules,
             dma_address_error: self.dma_address_error,
             internal,
+            version: STATE_VERSION,
         }
     }
 
-    /// Load a [`ChipState`] (registers, in-flight state, every module).
-    pub fn restore_state(&mut self, state: &ChipState) {
+    /// Load a [`ChipState`] (registers, in-flight state, every module). One of another
+    /// layout is refused (``Err``) with the chip untouched.
+    pub fn restore_state(&mut self, state: &ChipState) -> Result<(), String> {
+        if state.version != STATE_VERSION {
+            return Err(format!("a state of layout {}, this core reads {}", state.version, STATE_VERSION));
+        }
         self.r = state.r;
         self.sr = state.sr & SR_MASK;
         self.gbr = state.gbr;
@@ -870,6 +875,7 @@ impl<B: Bus> Sh7604<B> {
         }
         self.intc_update();
         self.reschedule();
+        Ok(())
     }
 
     // -- for the debugger and the disassembler ----------------------------------------

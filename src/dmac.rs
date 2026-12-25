@@ -87,7 +87,17 @@ impl Dmac {
             channel.drcr = 0;
         }
         self.dmaor = 0;
+        self.te_read = [0, 0];
+        self.ae_nmif_read = 0;
         self.active = false;
+    }
+
+    /// An NMI: DMAOR.NMIF is set, whether the DMAC runs or not, and no channel transfers
+    /// until it is read as 1 and written 0 (DOC: HM 9.2.7, 9.3.8 "all channels stop their
+    /// transfers", 9.5 note 3; U16). Until 2026-12-23 NMIF was never set. The edge is
+    /// seen at a step boundary, before that boundary's transfers.
+    pub fn nmi(&mut self) {
+        self.dmaor |= 2;
     }
 
     /// Standby mode: CHCR0, CHCR1 and DMAOR initialized, every other register kept (DOC:
@@ -170,6 +180,7 @@ impl Dmac {
             let merged = (self.dmaor & !mask) | (value & mask);
             let cleared = !merged & self.ae_nmif_read & 0x6;
             self.dmaor = (self.dmaor & 0x6 & !cleared) | (merged & 0x9);
+            self.ae_nmif_read &= !cleared; // set again, it must be read again
         } else if address == 0xFFFFFFA0 || address == 0xFFFFFFA8 {
             let channel = &mut self.channels[((address >> 3) & 1) as usize];
             channel.vcr = ((channel.vcr & !mask) | (value & mask)) & 0x7F;
@@ -185,10 +196,13 @@ impl Dmac {
                 channel.tcr = ((channel.tcr & !mask) | (value & mask)) & 0xFFFFFF;
             } else {
                 let merged = ((channel.chcr & !mask) | (value & mask)) & 0xFFFF;
-                // TE (bit 1) clears only when written 0 after being read as 1.
+                // TE (bit 1) clears only when written 0 after being read as 1 (DOC: HM
+                // 9.2.4), so the next transfer's TE must be read again: until 2026-12-23
+                // one read let every later 0 through (U16).
                 let mut te = channel.chcr & 2;
                 if merged & 2 == 0 && te_read[channel.number as usize] != 0 {
                     te = 0;
+                    self.te_read[channel.number as usize] = 0;
                 }
                 channel.chcr = (merged & !2) | te;
             }
@@ -274,7 +288,7 @@ impl<B: Bus> Sh7604<B> {
         self.dmac_update();
     }
 
-    fn dmac_update(&mut self) {
+    pub(crate) fn dmac_update(&mut self) {
         let dmac = &self.dmac;
         self.dmac.active = dmac.channels.iter().any(|channel| dmac.enabled(channel));
         self.intc_update();
@@ -351,7 +365,7 @@ impl<B: Bus> Sh7604<B> {
                 // and tests "TCR = 0?" after each transfer, a 16-byte transfer in
                 // progress running on only while TCR is not 0. OBSERVED: Ymir 0.4.3 and
                 // Mednafen 1.32.1 both end such a count with TCR 0, TE set and SAR past
-                // the last unit read (saturn-python validation/dmac_tcr16.py); Mednafen
+                // the last unit read (counts 1-3, 5-7, 9 and 10 were run); Mednafen
                 // writes the count's long words only (DAR + 4 each), Ymir the whole last
                 // unit (a split; the figure and Mednafen taken). Until 2026-12-19 TCR
                 // took 4 a unit and was tested at its end, so such a count stepped over 0

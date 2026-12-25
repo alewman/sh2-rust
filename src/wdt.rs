@@ -5,13 +5,14 @@
 //! (φ/2 up to φ/8192) while WTCSR.TME = 1. On overflow (H'FF -> H'00): in interval-timer
 //! mode (WT/IT = 0) WTCSR.OVF is set and the ITI interrupt requested; in watchdog mode
 //! (WT/IT = 1) RSTCSR.WOVF is set, the WDTOVF pin pulses, and with RSTCSR.RSTE = 1 the
-//! chip resets itself.
+//! chip resets itself; with RSTE = 0 only WTCSR and WTCNT are reset, which stops the
+//! timer.
 //!
 //! Registers (HM 12.2, U16): WTCSR and WTCNT read at H'FFFFFE80 and H'FFFFFE81 but are
 //! written only by a **word** write to H'FFFFFE80 whose upper byte is H'A5 (WTCSR) or
 //! H'5A (WTCNT); RSTCSR reads at H'FFFFFE83 and is written by a word write to
-//! H'FFFFFE82: H'A5 to write RSTE/RSTS, H'5A with a lower byte of H'00 to clear WOVF (HM
-//! 12.2.4).
+//! H'FFFFFE82: H'5A to write RSTE/RSTS, H'A5 with a lower byte of H'00 to clear WOVF (HM
+//! 12.2.4, figure 12.3).
 //!
 //! Rungs 0-2 model the counter, the flags, ITI, and ``on_wdtovf``; the self-reset in
 //! watchdog mode is reported through ``on_wdtovf`` but does not reset the chip yet (a
@@ -36,6 +37,9 @@ pub struct Wdt {
     pub wtcsr: u32,
     pub wtcnt: i64,
     pub rstcsr: u32,
+    /// OVF and WOVF as read since they were last set (0 written clears only those).
+    pub ovf_read: i64,
+    pub wovf_read: i64,
     pub clock: i64,
 }
 
@@ -51,6 +55,8 @@ impl Wdt {
         self.wtcsr = 0x18;
         self.wtcnt = 0;
         self.rstcsr = 0x1F;
+        self.ovf_read = 0;
+        self.wovf_read = 0;
         self.clock = clock;
     }
 
@@ -61,6 +67,8 @@ impl Wdt {
     pub fn standby(&mut self, _clock: i64) {
         self.wtcsr &= 0x1F;
         self.rstcsr = 0x1F;
+        self.ovf_read = 0;
+        self.wovf_read = 0;
     }
 
     pub fn next_event(&self) -> i64 {
@@ -104,6 +112,14 @@ impl<B: Bus> Sh7604<B> {
         if self.wdt.wtcsr & 0x40 != 0 {
             // watchdog mode
             self.wdt.rstcsr |= 0x80; // WOVF
+            if self.wdt.rstcsr & 0x40 == 0 {
+                // RSTE = 0. DOC: HM 12.2.3, "LSI not reset internally, but WTCNT and WTCSR
+                // reset within WDT" (12.4.5 says it again): the timer stops after one
+                // overflow. Until 2026-12-23 it ran on (U16).
+                self.wdt.wtcsr = 0x18;
+                self.wdt.wtcnt = 0;
+                self.wdt.ovf_read = 0;
+            }
             self.pin_out(|bus, pins| bus.on_wdtovf(when, pins));
         } else {
             self.wdt.wtcsr |= 0x80; // OVF: interval timer
@@ -115,12 +131,14 @@ impl<B: Bus> Sh7604<B> {
         let clock = self.clock;
         self.wdt_run_until(clock);
         if address == 0xFFFFFE80 {
+            self.wdt.ovf_read = (self.wdt.wtcsr & 0x80) as i64;
             return self.wdt.wtcsr;
         }
         if address == 0xFFFFFE81 {
             return self.wdt.wtcnt as u32;
         }
         if address == 0xFFFFFE83 {
+            self.wdt.wovf_read = (self.wdt.rstcsr & 0x80) as i64;
             return self.wdt.rstcsr;
         }
         // H'FFFFFE82: HM 12.2 lists no register read there (RSTCSR reads at H'FFFFFE83).
@@ -139,26 +157,45 @@ impl<B: Bus> Sh7604<B> {
         let (key, data) = (value >> 8, value & 0xFF);
         if address == 0xFFFFFE80 {
             if key == 0xA5 {
-                // OVF can only be cleared (read 1 then write 0); bits 4-3 read 1.
-                self.wdt.wtcsr = (data & 0x67) | 0x18 | (self.wdt.wtcsr & data & 0x80);
+                // OVF can only be cleared, by 0 written after it was read as 1 (DOC: HM
+                // 12.2.2, "Cleared by reading OVF, then writing 0 in OVF"; U16); bits 4-3
+                // read 1. Until 2026-12-23 any write of 0 cleared it.
+                let mut ovf = self.wdt.wtcsr & 0x80;
+                if data & 0x80 == 0 && self.wdt.ovf_read != 0 {
+                    ovf = 0;
+                }
+                self.wdt.wtcsr = (data & 0x67) | 0x18 | ovf;
                 if data & 0x20 == 0 {
                     // A write with TME = 0 clears OVF too, whatever bit 7 says (U16):
-                    // OBSERVED on Ymir 0.4.1 and Mednafen 1.32.1 (saturn-python's
-                    // validation/wdt_iti.py: A582h leaves WTCSR 1Ah and ITI requested
-                    // once; A5A2h keeps OVF and ITI); VR Golf '97's ITI handler writes
-                    // A582h without reading WTCSR and storms without it. HM 12.2.2
-                    // names only the read-1-write-0 clear: HYPOTHESIS for the chip.
+                    // OBSERVED on Ymir 0.4.1 and Mednafen 1.32.1 (an ITI handler that
+                    // writes A582h leaves WTCSR 1Ah and is entered once; one that writes
+                    // A5A2h keeps OVF and is entered again at each RTE); VR Golf '97's ITI
+                    // handler writes A582h without reading WTCSR and storms without it. HM
+                    // 12.2.2 names only the read-1-write-0 clear: HYPOTHESIS for the chip.
                     self.wdt.wtcsr &= 0x7F;
+                    // DOC: HM 12.2.1 (WTCNT is initialized "when the TME bit is cleared
+                    // to 0") and 12.2.2 bit 5 (TME = 0: "WTCNT is initialized to H'00 and
+                    // count-up stops").
+                    self.wdt.wtcnt = 0;
                 }
+                self.wdt.ovf_read &= self.wdt.wtcsr as i64;
                 self.intc_update();
-            } else if key == 0x5A {
+            } else if key == 0x5A && self.wdt.wtcsr & 0x20 != 0 {
+                // While TME = 0 the counter is held at H'00, so a WTCNT write then does
+                // not stay: the reading of HM 12.2.2 above that Ymir 0.4.3 and Mednafen
+                // 1.32.1 both follow (OBSERVED, U16); HYPOTHESIS for the chip.
                 self.wdt.wtcnt = data as i64;
             }
         } else if address == 0xFFFFFE82 {
-            if key == 0xA5 {
+            // DOC: HM 12.2.4 and figure 12.3: H'5A writes RSTE and RSTS and leaves WOVF,
+            // H'A5 with H'00 clears WOVF and leaves them (U16; OBSERVED alike on two
+            // emulators). Until 2026-12-23 the two keys were swapped here.
+            if key == 0x5A {
                 self.wdt.rstcsr = (self.wdt.rstcsr & 0x80) | (data & 0x60) | 0x1F;
-            } else if key == 0x5A && data == 0 {
+            } else if key == 0xA5 && data == 0 && self.wdt.wovf_read != 0 {
+                // DOC: HM 12.2.3, "Cleared by reading WOVF, then writing 0 in WOVF".
                 self.wdt.rstcsr &= 0x7F;
+                self.wdt.wovf_read = 0;
             }
         }
         self.reschedule();
@@ -173,12 +210,15 @@ impl<B: Bus> Sh7604<B> {
 }
 
 impl Wdt {
-    /// The clock WTCNT was last counted to.
+    /// The clock WTCNT was last counted to, and OVF and WOVF as read (they clear only
+    /// after a read of 1).
     pub fn internal(&self) -> Vec<i64> {
-        vec![self.clock]
+        vec![self.clock, self.ovf_read, self.wovf_read]
     }
 
     pub fn load_internal(&mut self, values: &[i64]) {
         self.clock = values[0];
+        self.ovf_read = values[1];
+        self.wovf_read = values[2];
     }
 }

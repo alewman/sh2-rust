@@ -102,6 +102,9 @@ impl<B: Bus> Sh7604<B> {
             self.service_events();
         }
         if self.dmac.active && !self.dmac_run_disabled {
+            if self.nmi != self.nmi_seen {
+                self.nmi_edge(); // NMIF stops the channels (HM 9.2.7)
+            }
             self.dmac_run();
             if self.clock != start {
                 // The DMAC's cycles held the bus: the CPU's slots wait for them.
@@ -241,6 +244,14 @@ impl<B: Bus> Sh7604<B> {
         self.nmi_seen = level;
         if (level != 0) == self.intc.nmi_rising() {
             self.nmi_pending = true;
+            if !(self.sleeping && self.power.sbycr & 0x80 != 0) {
+                self.dmac.nmi();
+                self.dmac_update();
+            }
+            // else: standby holds DMAOR initialized (DOC: HM 9.2.7, table 14.3) and the
+            // NMI only ends it. HYPOTHESIS: the edge that ends standby leaves NMIF 0, as
+            // DMAOR reads after the Saturn's clock change on Ymir 0.4.3 and Mednafen
+            // 1.32.1 (OBSERVED, docs/undocumented-behavior.md U18).
         }
     }
 

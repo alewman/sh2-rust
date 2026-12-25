@@ -163,6 +163,7 @@ impl<B: Bus> Sh7604<B> {
             // TDRE, RDRF, ORER, FER, PER clear only where 0 is written after reading 1;
             // TEND and MPB are read-only; MPBT is read/write (HM 13.2.7).
             let cleared = !value & self.sci.ssr_read & 0xF8;
+            self.sci.ssr_read &= !cleared; // a flag set again must be read again
             self.sci.ssr = (self.sci.ssr & !cleared & !0x01) | (value & 0x01);
             if cleared & TDRE != 0 && self.sci.scr & 0x20 != 0 {
                 // TE: the byte in TDR goes out

@@ -16,6 +16,7 @@
 //! The CPU reaches FRC, OCRA/OCRB and FICR one byte at a time through the 8-bit TEMP
 //! register, upper byte first (HM 11.3): writing the upper byte stores it in TEMP,
 //! writing the lower byte writes both; reading the upper byte copies the lower into TEMP.
+//! OCRA and OCRB are read directly, both bytes, and leave TEMP alone.
 //!
 //! The 32X wires FTOA to IRL0 and its software "bumps" the FRT to toggle it (U17); the
 //! board sees FTOA through ``on_ftoa(level, clock)``, called whenever the pin changes.
@@ -356,23 +357,20 @@ impl<B: Bus> Sh7604<B> {
             self.reschedule();
         }
         let frt = &mut self.frt;
-        if address == 0xFFFFFE12 || address == 0xFFFFFE14 || address == 0xFFFFFE18 {
-            let word = match address {
-                0xFFFFFE12 => frt.frc,
-                0xFFFFFE18 => frt.icr,
-                _ => {
-                    if frt.tocr & 0x10 != 0 {
-                        frt.ocrb
-                    } else {
-                        frt.ocra
-                    }
-                }
-            };
+        if address == 0xFFFFFE12 || address == 0xFFFFFE18 {
+            let word = if address == 0xFFFFFE12 { frt.frc } else { frt.icr };
             frt.temp = (word & 0xFF) as u32;
             return (word >> 8) as u32;
         }
-        if address == 0xFFFFFE13 || address == 0xFFFFFE15 || address == 0xFFFFFE19 {
+        if address == 0xFFFFFE13 || address == 0xFFFFFE19 {
             return frt.temp;
+        }
+        if address == 0xFFFFFE14 || address == 0xFFFFFE15 {
+            // DOC: HM 11.3: "When reading OCRA and OCRB, however, both upper and
+            // lower-byte data is transferred directly to the CPU without passing through
+            // TEMP" (TEMP keeps what it held). Until 2026-12-23 they were read as FRC is.
+            let word = if frt.tocr & 0x10 != 0 { frt.ocrb } else { frt.ocra };
+            return if address & 1 != 0 { (word & 0xFF) as u32 } else { (word >> 8) as u32 };
         }
         if address == 0xFFFFFE16 {
             return frt.tcr;
@@ -395,6 +393,9 @@ impl<B: Bus> Sh7604<B> {
             // is an ordinary read/write bit (table 11.2 note 1).
             let cleared = !value & self.frt.flags_read & (ICF | OCFA | OCFB | OVF);
             self.frt.ftcsr = (self.frt.ftcsr & !cleared & !CCLRA) | (value & CCLRA);
+            // A flag set again must be read again (DOC: HM 11.2.4, "read 1, then write 0").
+            // Until 2026-12-23 one read let every later 0 through.
+            self.frt.flags_read &= !cleared;
             self.intc_update();
         } else if address == 0xFFFFFE12 || address == 0xFFFFFE14 {
             self.frt.temp = value;
@@ -436,7 +437,7 @@ impl<B: Bus> Sh7604<B> {
 
 impl Frt {
     /// The clock FRC was last counted to, FTCSR as last read, the FTI pin's level and
-    /// the clocks of the captures in flight (layout 2, S1; layout 1 was the first two).
+    /// the clocks of the captures in flight.
     pub fn internal(&self) -> Vec<i64> {
         let mut values = vec![self.clock, self.flags_read as i64, self.fti as i64];
         values.extend_from_slice(&self.captures);
@@ -444,10 +445,9 @@ impl Frt {
     }
 
     pub fn load_internal(&mut self, values: &[i64]) {
-        // A layout-1 state (before S1) has no pin and no capture: FTI at 0, none due.
         self.clock = values[0];
         self.flags_read = values[1] as u32;
-        self.fti = if values.len() > 2 { values[2] as u32 } else { 0 };
-        self.captures = values.get(3..).unwrap_or(&[]).to_vec();
+        self.fti = values[2] as u32;
+        self.captures = values[3..].to_vec();
     }
 }

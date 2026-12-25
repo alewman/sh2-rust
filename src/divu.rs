@@ -25,9 +25,9 @@
 //! - OBSERVED (provisional; Saturn decision 7-37, 2026-12-19): what "the result after 6
 //!   cycles" is. Hitachi does not publish the unit's algorithm. `early_state` is three
 //!   steps of non-restoring division (add or subtract the divisor, take a quotient bit, then
-//!   shift), the model that gives every value Ymir 0.4.1 and Mednafen 1.32.1 agree on in
-//!   saturn-python's `validation/divu_access.py` (24 overflowing divisions, OVFIE clear
-//!   and set; docs/undocumented-behavior.md U12). Until 2026-12-19 it was the first three
+//!   shift), the model that gives DVDNTH and DVDNTL as Ymir 0.4.1 and Mednafen 1.32.1 both
+//!   do after eleven overflowing divisions, OVFIE clear and set (a twelfth, -2^31 / -1, is a
+//!   recorded split; docs/undocumented-behavior.md U12). Until 2026-12-19 it was the first three
 //!   steps of the PM's own routine (PM 6.19, example 4), a HYPOTHESIS no source supported.
 //!   No hardware was run.
 //! - OBSERVED (U14, 2026-12-19): H'FFFFFF18 and H'FFFFFF1C (HM: "—") are two registers of

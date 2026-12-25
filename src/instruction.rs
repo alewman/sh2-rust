@@ -101,6 +101,9 @@ impl<B: Bus> Sh7604<B> {
             self.service_events();
         }
         if self.dmac.active && !self.dmac_run_disabled {
+            if self.nmi != self.nmi_seen {
+                self.nmi_edge(); // NMIF stops the channels (HM 9.2.7)
+            }
             self.dmac_run(); // its cycles hold the bus: the instruction starts after them
         }
         let target = self.delay_target;

@@ -448,7 +448,7 @@ impl Runner {
             }
             "save_restore" => {
                 let state = self.chip().capture_state();
-                self.chip().restore_state(&state);
+                self.chip().restore_state(&state).unwrap();
             }
             "fresh_restore" => {
                 let mut old = self.chip.take().unwrap();
@@ -458,7 +458,7 @@ impl Runner {
                 let mut chip = Sh7604::new(old.into_bus(), self.options);
                 chip.pipeline_log = log;
                 chip.free_fetch = free_fetch;
-                chip.restore_state(&state);
+                chip.restore_state(&state).unwrap();
                 self.chip = Some(chip);
             }
             "state" => {
