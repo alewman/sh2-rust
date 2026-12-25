@@ -49,7 +49,7 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("a taken BT/BF discards one fetch, not two", "pipeline.rs", "self.place(ex + 1);\n                    self.place(ex + 2);\n                    self.p_next_ex = ex + 3;", "self.place(ex + 1);\n                    self.p_next_ex = ex + 2;"),
     ("a delayed branch's slot is not stalled", "pipeline.rs", "self.place(ex + p.stall);\n                self.p_next_ex = ex + 1 + p.stall;\n            } else if kind == KIND_COND_DELAYED", "self.place(ex);\n                self.p_next_ex = ex + 1;\n            } else if kind == KIND_COND_DELAYED"),
     ("a taken BT/S makes no discarded fetch", "pipeline.rs", "self.place(ex); // PM figure 7.80", "// PM figure 7.80"),
-    ("TRAPA overruns one fetch fewer", "pipeline.rs", "self.place(ex); // PM figures 7.93, 7.97", "// PM figures 7.93, 7.97"),
+    ("TRAPA overruns one fetch fewer", "pipeline.rs", "            // ``retire``: the sequence's MAs have left this slot by then.\n            self.place(ex);", "            // ``retire``: the sequence's MAs have left this slot by then."),
     ("SLEEP's next stall is table 7.2's 3", "pipeline.rs", "let stall = if pclass.name == \"sleep\" { 2 } else { pclass.next_id_stall };", "let stall = if pclass.name == \"sleep\" { 3 } else { pclass.next_id_stall };"),
     ("MAC.W's multiplier runs three states", "pipeline.rs", "\"IF ID EX MA MA mm mm\", 3, 1, 2,", "\"IF ID EX MA MA mm mm\", 3, 1, 3,"),
     ("MAC.L's first MA waits for the multiplier", "pipeline.rs", "        \"mac_l\" => 1,", "        \"mac_l\" => 0,"),
@@ -213,6 +213,8 @@ FAULTS: tuple[tuple[str, str, str, str], ...] = (
     ("a state of another layout is not refused", "cpu.rs", "        if state.version != STATE_VERSION {\n            return Err(format!(\"a state of layout {}, this core reads {}\", state.version, STATE_VERSION));\n        }\n", ""),
     ("SLEEP with SBY does not enter standby at the instruction level", "instruction.rs", "            if self.sleeping && self.power.sbycr & 0x80 != 0 {", "            if false {"),
     ("SLEEP in a slot enters standby at the instruction level", "instruction.rs", "            self.retire_instruction(tables.states[op as usize], t0);\n            self.no_interrupt = tables.blocks[op as usize] != 0;\n", "            self.retire_instruction(tables.states[op as usize], t0);\n            self.no_interrupt = tables.blocks[op as usize] != 0;\n            if self.sleeping && self.power.sbycr & 0x80 != 0 {\n                self.enter_standby();\n            }\n"),
+    # -- the trap's third fetch (sh2-python d95d35b) --
+    ("TRAPA's third fetch lands three slots early", "pipeline.rs", "            // ``retire``: the sequence's MAs have left this slot by then.\n            self.place(ex);", "            // ``retire``: the sequence's MAs have left this slot by then.\n            self.place(ex - 3);"),
 )  # fmt: skip
 
 # Faults whose change no program can observe (methodology: noted, not counted).

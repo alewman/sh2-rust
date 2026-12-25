@@ -34,6 +34,11 @@ Families (one JSON file each; scripts/reference_trace.py has the format):
   ICF set and cleared, ICI taken and masked, the figure 11.9 delay, captures while FRC is
   written, the pin driven from inside a write callback, save states with a capture in
   flight.
+- ``trap-*``: the third instruction's fetch of TRAPA and undefined code (the reference at
+  d95d35b, its tests/test_state.py): ``trap-<word>-<place>``, the trap at 4n or 4n + 2
+  then 100 steps of the handler's NOPs; ``trap-seed-<n>-plain`` and ``-fresh``, a random
+  program that traps often, 300 steps, the second putting its state into a fresh chip on
+  the way (the two must write the same trace, line for line).
 
 Nothing is read from outside the reference checkout; stdlib only.
 """
@@ -761,6 +766,59 @@ def s1_family(out: Path) -> int:
     return count
 
 
+# -- the trap's third fetch: TRAPA and undefined code beside their first EX ------------------
+
+
+TRAP_CODE, TRAP_STACK, TRAP_HANDLER = 0x06000000, 0x07000800, 0x06003000
+
+
+def trap_word(rng):
+    """An instruction: loads and stores mostly, with branches, multiplies, TRAPA and words
+    that are no instruction (both exception sequences that fetch past themselves)."""
+    n, m, low = rng.randrange(14) << 8, rng.randrange(14) << 4, rng.randrange(64)
+    return rng.choice(
+        (0x6002 | n | m, 0x6000 | n | m, 0x6006 | n | m, 0x2002 | n | m, 0x2001 | n | m,
+         0x2006 | n | m, 0x401B | n, 0xD000 | n | low, 0x000F | n | m, 0x0007 | n | m,
+         0xA000 | low, 0x8900 | low, 0x8F00 | low, 0xC300 | low, 0xFFFF, 0x7004 | n)
+    )  # fmt: skip
+
+
+def trap_board(code: str, vectors: list[int]) -> dict:
+    return {"regions": [
+        {"base": 0, "size": 0x400, "chunks": [[0, b"".join(v.to_bytes(4, "big") for v in vectors).hex()]]},
+        {"base": TRAP_CODE, "size": 0x4000, "span": 0x01000000, "chunks": [[0, code]]},
+        {"base": 0x07000000, "size": 0x1000, "span": 0x01000000},
+    ]}  # fmt: skip
+
+
+def trap_family(out: Path, seeds: int = 20) -> int:
+    """The third instruction's fetch of TRAPA and undefined code (sh2-python d95d35b)."""
+    count = 0
+    for trap in (0xC320, 0xFFFF):
+        for place in (0, 2):
+            code = [0x0009] * 0x2000
+            code[place // 2] = trap
+            ops = [["set", "sr", 0], ["r", 15, TRAP_STACK], ["set", "pc", TRAP_CODE], ["restart"], ["step", 100]]
+            write(out, f"trap-{trap:04x}-{place}",
+                  {"board": trap_board(words(code), [TRAP_HANDLER] * 256), "ops": ops, "slice": 0})
+            count += 1
+    for seed in range(seeds):
+        rng = random.Random(seed)
+        code = words([trap_word(rng) for _ in range(0x2000)])
+        vectors = [TRAP_CODE | rng.randrange(0xC00) << 2 for _ in range(256)]
+        ops = [["write", 0xFFFFFFE8, 32, 0xA55A0000 | rng.getrandbits(8)],
+               ["write", 0xFFFFFE92, 8, rng.choice((0, 1, 1, 9))], ["set", "sr", 0]]  # fmt: skip
+        ops += [["r", n, 0x07000000 | rng.randrange(0x400) << 2] for n in range(16)]
+        ops += [["set", "pc", TRAP_CODE | rng.randrange(0xC00) << 2], ["restart"]]
+        cut = rng.randrange(1, 200)
+        for name, middle in (("plain", []), ("fresh", [["fresh_restore"]])):
+            steps = [["step", cut], *middle, ["step", 300 - cut]]
+            write(out, f"trap-seed-{seed}-{name}",
+                  {"board": trap_board(code, vectors), "ops": ops + steps, "slice": 0})
+            count += 1
+    return count
+
+
 def fuzz_scenario(forms, seed: int, restore: str = "save_restore") -> dict:
     """``restore`` is the round trip the save-state events make: ``save_restore`` into the
     same chip (the fuzz family), or ``fresh_restore`` into a new chip on the same board (the
@@ -962,7 +1020,7 @@ def main() -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--fuzz", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "s1"), action="append")
+    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "s1", "trap"), action="append")
     parser.add_argument("--timing", choices=("pipeline", "instruction"), default="pipeline")
     parser.add_argument("--no-refresh", action="store_true", help="sdram_refresh=False")
     args = parser.parse_args()
@@ -977,7 +1035,7 @@ def main() -> int:
     root = args.reference
     sys.path.insert(0, str(root / "src"))
     sys.path.insert(0, str(root / "tests"))
-    families = args.only or ["pipeline", "bench", "rung4", "edges", "fuzz", "fresh"]
+    families = args.only or ["pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "trap"]
     total = 0
     if "pipeline" in families:
         import test_pipeline
@@ -993,6 +1051,8 @@ def main() -> int:
         total += edges_family(args.out)
     if "s1" in families:
         total += s1_family(args.out)
+    if "trap" in families:
+        total += trap_family(args.out)
     if "fuzz" in families and args.fuzz:
         from sh2_python._decode import FORMS
 

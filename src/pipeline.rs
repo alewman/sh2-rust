@@ -480,6 +480,10 @@ impl<B: Bus> Sh7604<B> {
             // The fetch two instructions on, in the next instruction's ID slot.
             self.place(ex + p.stall);
             self.p_next_ex = ex + 1 + p.stall;
+        } else if p.kind == KIND_TRAP {
+            // PM figures 7.93, 7.97: the third instruction's IF, beside the EX. Now, not in
+            // ``retire``: the sequence's MAs have left this slot by then.
+            self.place(ex);
         }
         if let Some(log) = self.pipeline_log.as_mut() {
             log.push(Event::Issue(ex, p.name, pc));
@@ -577,9 +581,6 @@ impl<B: Bus> Sh7604<B> {
             } else if kind == KIND_SLEEP {
                 self.p_next_ex = ex + 1 + p.stall; // PM figure 7.94: no further fetch
             } else {
-                if kind == KIND_TRAP {
-                    self.place(ex); // PM figures 7.93, 7.97: the third instruction's IF
-                }
                 // PM 7.7.7: the handler's IF in the slot of the sequence's last stage.
                 self.p_fetch_pc = self.pc;
                 self.place(ex + p.tail);
