@@ -222,6 +222,7 @@ class Runner:
             undefined=o.get("undefined", 0),
             timing=o.get("timing", "pipeline"),
             sdram_refresh=bool(o.get("sdram_refresh", True)),
+            read_cycles=bool(o.get("read_cycles", True)),
             observe=board.observe if o.get("observe") else None,
             on_ftoa=board.on_ftoa,
             on_ftob=board.on_ftob,

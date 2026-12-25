@@ -39,6 +39,11 @@ Families (one JSON file each; scripts/reference_trace.py has the format):
   then 100 steps of the handler's NOPs; ``trap-seed-<n>-plain`` and ``-fresh``, a random
   program that traps often, 300 steps, the second putting its state into a fresh chip on
   the way (the two must write the same trace, line for line).
+- ``rc-*``: the read cycles of the reference's docs/read-cycles.md (the reference at
+  f6669f2, its read_cycle_scenarios.py): single accesses one after another on a fresh chip
+  (``rc-through-*``, ``rc-fill*``, ``rc-idle-*``, ...); ``rcrand-<n>-plain`` and
+  ``-fresh``, a random program over all four CS spaces, 300 steps, the second putting its
+  state into a fresh chip on the way (the two must write the same trace, line for line).
 
 Nothing is read from outside the reference checkout; stdlib only.
 """
@@ -109,7 +114,10 @@ def figure_scenario(tp, fig, *, contention: bool, steps: int = 30, cache: bool =
             ops.append(["set", "irl", 5])
         ops.append(["step", 1])
     board = {"regions": regions, "address_waits": {str(a): w for a, w in fig.waits.items()}}
-    return {"board": board, "ops": ops, "slice": 0}
+    # The reference's tests/test_pipeline.py _board builds its chip with read_cycles=False
+    # (the PM's one-state memory; the read cycles are tests/test_read_cycles.py's and the
+    # rc-* family's).
+    return {"board": board, "ops": ops, "slice": 0, "options": {"read_cycles": False}}
 
 
 def pipeline_family(tp, out: Path) -> int:
@@ -819,6 +827,112 @@ def trap_family(out: Path, seeds: int = 20) -> int:
     return count
 
 
+# -- the read cycles: the state a read costs outside the cache, a fill's search, the idle cycles ---
+
+RC_BCR1, RC_WCR, RC_MCR, RC_CCR = 0xFFFFFFE0, 0xFFFFFFE8, 0xFFFFFFEC, 0xFFFFFE92
+RC_THROUGH = 0x20000000
+#: One address in each CS space.
+RC_AREA = (0x00001000, 0x02001000, 0x04001000, 0x06001000)
+RC_CODE = 0x06000000
+#: The random pair's seeds: ``rcrand-<seed>-plain`` and ``-fresh`` each.
+RC_SEEDS = 40
+
+
+def rc_board(code="", vectors=(), **extra):
+    vector = b"".join(v.to_bytes(4, "big") for v in vectors).hex()
+    regions = [{"base": 0, "size": 0x4000, "chunks": [[0, vector]]}]
+    regions += [{"base": n << 25, "size": 0x4000} for n in (1, 2)]
+    regions += [{"base": RC_CODE, "size": 0x4000, "chunks": [[0, code]]}]
+    return {"regions": regions, **extra}
+
+
+def rc_wcr(idle, waits=0):
+    """WCR with ``idle`` (a number, or four: areas 0 to 3) in the IW bits, no wait but ``waits``."""
+    idles = (idle,) * 4 if isinstance(idle, int) else idle
+    value = sum(n << (8 + 2 * area) for area, n in enumerate(idles)) | waits
+    return ["write", RC_WCR, 32, 0xA55A0000 | value]
+
+
+def rc_single():
+    """(name, options, operations) of the hand-made cases."""
+    through = [a | RC_THROUGH for a in RC_AREA]
+    r = lambda area, width=32, offset=0: ["read", through[area] + offset, width]  # noqa: E731
+    w = lambda area, width=32, offset=0: ["write", through[area] + offset, width, 0x12345678 & ((1 << width) - 1)]  # noqa: E731
+    sdram = [["write", RC_BCR1, 32, 0xA55A03F1], ["write", RC_MCR, 32, 0xA55A0078]]
+    active = [["write", RC_BCR1, 32, 0xA55A03F1], ["write", RC_MCR, 32, 0xA55A0278]]
+    cache = [["write", RC_CCR, 8, 0x11]]
+    # Rules 1 and 2: the state a read costs outside the cache, a fill's search.
+    for width in (8, 16, 32):
+        yield f"through-{width}", {}, [rc_wcr(0)] + [r(a, width) for a in range(4)]
+        yield f"cache-off-{width}", {}, [rc_wcr(0)] + [["read", a, width] for a in RC_AREA]
+    yield "through-port16", {"area0_width": 16}, [rc_wcr(2), r(0), r(0, 16, 8), r(1), r(0), w(0)]
+    yield "through-port8", {"area0_width": 8}, [rc_wcr(2), r(0), r(1), r(0), w(0)]
+    yield "fill", {}, [rc_wcr(0), *cache] + [["read", a, 32] for a in RC_AREA for _ in (0, 1)]
+    yield "fill-after-read", {}, [rc_wcr(2), *cache, r(0), ["read", RC_AREA[1], 32], ["read", RC_AREA[2], 32], w(2)]
+    # OD: a miss is searched for and not filled; the search costs its state all the same.
+    yield "fill-off", {}, [rc_wcr(0), ["write", RC_CCR, 8, 0x15], *[["read", a, 32] for a in RC_AREA]]
+    yield "after-write", {}, [rc_wcr(0), w(1), r(1), w(1), r(2), *cache, w(1), ["read", RC_AREA[1], 32]]
+    # Rule 3: IW 0 to 3 (3 is reserved: 2), before the same area, another, a write.
+    for idle in range(4):
+        yield f"idle-{idle}", {}, [rc_wcr(idle), r(0), r(0), r(1), w(1), r(1), w(2), w(2), r(3), w(3)]
+    yield "idle-of-the-area-read", {}, [rc_wcr((0, 1, 2, 0)), r(0), r(1), r(2), r(3), r(0), r(2), w(0), r(1), w(0)]
+    yield "gap", {}, [rc_wcr(2), r(0), ["set", "clock", 1000], r(1), w(1)]
+    yield "released", {}, [rc_wcr(2), r(0), ["bus_released"], r(1), ["bus_released"], w(1), r(1), w(1)]
+    yield "slave", {"mode": "slave"}, [rc_wcr(2), r(0), r(1), w(1), r(2), w(3)]
+    yield "off", {"read_cycles": False}, [rc_wcr(2), r(0), r(1), w(1), *cache, ["read", RC_AREA[2], 32], w(2)]
+    for name, setting in (("sdram", sdram), ("sdram-active", active)):
+        yield name, {}, [*setting, rc_wcr(1, 0x40), r(3), r(3), w(3), r(3), r(0), r(3), w(0), r(3), w(3, 8)]
+        yield f"{name}-fill", {}, [*setting, rc_wcr(1, 0x40), *cache, ["read", RC_AREA[3], 32], ["read", RC_AREA[0], 32],
+                                   ["read", RC_AREA[3] + 16, 32], w(3)]  # fmt: skip
+    # The last read is in a whole state; a chip that takes it up owes the same idle cycles.
+    yield "saved", {}, [rc_wcr(2), r(0), ["fresh_restore"], r(1), ["fresh_restore"], w(1)]
+
+
+def rc_program(rng):
+    """Random code over loads, stores, TAS.B, MAC, branches; every pointer in one of four spaces."""
+    n, m, low = rng.randrange(14) << 8, rng.randrange(14) << 4, rng.randrange(64)
+    return rng.choice(
+        (0x6002 | n | m, 0x6000 | n | m, 0x6006 | n | m, 0x2002 | n | m, 0x2001 | n | m,
+         0x2006 | n | m, 0x401B | n, 0xD000 | n | low, 0x000F | n | m, 0x0007 | n | m,
+         0xA000 | low, 0x8900 | low, 0x8F00 | low, 0x7004 | n, 0x300C | n | m, 0x0009)
+    )  # fmt: skip
+
+
+def rc_rand(seed):
+    rng = random.Random(seed)
+    code = words([rc_program(rng) for _ in range(0x2000)])
+    vectors = [RC_CODE | rng.randrange(0xC00) << 2 for _ in range(256)]
+    options = {"mode": rng.choice(("master", "master", "slave")), "area0_width": rng.choice((8, 16, 32)),
+               "timing": rng.choice(("pipeline", "instruction"))}  # fmt: skip
+    ops = [["write", RC_WCR, 32, 0xA55A0000 | rng.getrandbits(16)]]
+    if rng.random() < 0.6:
+        ops += [["write", RC_BCR1, 32, 0xA55A03F1], ["write", RC_MCR, 32, 0xA55A0078 | rng.choice((0, 0x200))]]
+    ops += [["write", RC_CCR, 8, rng.choice((0, 1, 1, 9))], ["set", "sr", 0xF0]]
+    ops += [["r", n, rng.choice((0, RC_THROUGH)) | rng.randrange(4) << 25 | 0x2000 | rng.randrange(0x400) << 2]
+            for n in range(16)]  # fmt: skip
+    ops += [["set", "pc", RC_CODE | rng.choice((0, RC_THROUGH)) | rng.randrange(0xC00) << 2], ["restart"]]
+    cut = rng.randrange(1, 200)
+    waits = [rng.choice((0, 0, 1, 7)) for _ in range(4)]
+    for name, middle in (("plain", []), ("fresh", [["fresh_restore"]])):
+        steps = [["step", cut], *middle, ["step", 100 - cut // 2], ["bus_released"], ["step", 200 - cut + cut // 2]]
+        yield f"rcrand-{seed}-{name}", {
+            "board": rc_board(code, vectors, area_waits=waits), "options": options, "ops": ops + steps, "slice": 0,
+        }  # fmt: skip
+
+
+def rc_family(out: Path, seeds: int = RC_SEEDS) -> int:
+    """The read cycles (sh2-python docs/read-cycles.md, f6669f2): rc-* and rcrand-*."""
+    count = 0
+    for name, options, ops in rc_single():
+        write(out, f"rc-{name}", {"board": rc_board(), "options": options, "ops": ops, "slice": 0})
+        count += 1
+    for seed in range(seeds):
+        for name, scenario in rc_rand(seed):
+            write(out, name, scenario)
+            count += 1
+    return count
+
+
 def fuzz_scenario(forms, seed: int, restore: str = "save_restore") -> dict:
     """``restore`` is the round trip the save-state events make: ``save_restore`` into the
     same chip (the fuzz family), or ``fresh_restore`` into a new chip on the same board (the
@@ -1020,7 +1134,7 @@ def main() -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--fuzz", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "s1", "trap"), action="append")
+    parser.add_argument("--only", choices=("pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "s1", "trap", "rc"), action="append")
     parser.add_argument("--timing", choices=("pipeline", "instruction"), default="pipeline")
     parser.add_argument("--no-refresh", action="store_true", help="sdram_refresh=False")
     args = parser.parse_args()
@@ -1035,7 +1149,7 @@ def main() -> int:
     root = args.reference
     sys.path.insert(0, str(root / "src"))
     sys.path.insert(0, str(root / "tests"))
-    families = args.only or ["pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "trap"]
+    families = args.only or ["pipeline", "bench", "rung4", "edges", "fuzz", "fresh", "trap", "rc"]
     total = 0
     if "pipeline" in families:
         import test_pipeline
@@ -1053,6 +1167,8 @@ def main() -> int:
         total += s1_family(args.out)
     if "trap" in families:
         total += trap_family(args.out)
+    if "rc" in families:
+        total += rc_family(args.out)
     if "fuzz" in families and args.fuzz:
         from sh2_python._decode import FORMS
 

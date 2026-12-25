@@ -45,6 +45,9 @@ pub mod transfer;
 pub mod ubc;
 pub mod wdt;
 
+#[cfg(test)]
+mod read_cycles_tests;
+
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 

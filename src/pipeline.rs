@@ -310,6 +310,10 @@ impl<B: Bus> Sh7604<B> {
         self.refresh_end = 0;
         self.bsc_due = self.bsc.refresh_at;
         self.bsc_due_exists = true;
+        // The idle cycles (HM 7.9; core.rs ``idle``): the area of the last external access
+        // if it was a read (else -1), and the state its cycle ended.
+        self.bsc.idle_area = -1;
+        self.bsc.idle_from = 0;
         self.pipeline_restart();
     }
 

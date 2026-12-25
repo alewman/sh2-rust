@@ -85,8 +85,9 @@
 //! Not modelled (each changes timing only): DRAM, pseudo-SRAM and burst-ROM cycle
 //! shapes (HM 7.6-7.8) and their refresh (those areas stay ordinary cycles),
 //! self-refresh (RMD = 1: no refresh is made), the SDRAM mode-register writes
-//! (H'FFFF8000-, HM 7.5.8), idle cycles (WCR.IW, HM 7.9), arbitration itself (HM 7.10:
-//! the board's). The write buffer (HM 7.11.2) is the chip's (``core.rs``).
+//! (H'FFFF8000-, HM 7.5.8), arbitration itself (HM 7.10: the board's). The write buffer
+//! (HM 7.11.2) and the idle cycles (WCR.IW, HM 7.9; ``idles`` here has the numbers) are
+//! the chip's (``core.rs``).
 //!
 //! What Rust forces: the reference's ``regs`` dict (address -> value) is an array over
 //! the seven longword addresses, and the methods that reach the chip (the refresh
@@ -176,6 +177,12 @@ pub struct Bsc {
     /// Programmed waits of each area (ordinary space), and whether WAIT is sampled.
     pub waits: [i64; 4],
     pub wait_pin: [bool; 4],
+    /// Idle states after a read of each area (WCR's IW bits; HM 7.2.3, 7.9).
+    pub idles: [i64; 4],
+    /// The last read's area (-1: none) and the state its cycle ended (the chip's
+    /// ``_idle_area``, ``_idle_from``: the idle cycles of HM 7.9 follow a read).
+    pub idle_area: i64,
+    pub idle_from: i64,
     /// States of one ordinary-space cycle in each area before the board's waits; for a
     /// synchronous DRAM area, inside a callback, the states of the call being made.
     pub cycle_states: [i64; 4],
@@ -216,6 +223,9 @@ impl Bsc {
             widths: [area0_width, 32, 32, 32],
             waits: [0; 4],
             wait_pin: [true; 4],
+            idles: [2; 4],
+            idle_area: -1,
+            idle_from: 0,
             cycle_states: [2; 4],
             sdram: [false; 4],
             burst: [0; 4],
@@ -280,6 +290,8 @@ impl Bsc {
         let sz = (mcr >> 6) & 1;
         for area in 0..4 {
             let w = (wcr >> (2 * area)) & 3;
+            // 11 is reserved (HM 7.2.3): taken as the most the manual gives (U26).
+            self.idles[area] = (((wcr >> (8 + 2 * area)) & 3) as i64).min(2);
             if self.sdram[area] {
                 // Wn1/Wn0 are the CAS latency; WAIT is ignored; MCR.SZ is the port
                 // (HM 7.2.3, 7.2.4).
@@ -326,11 +338,20 @@ impl Bsc {
         }
     }
 
+    /// No bank or refresh holds the bus (a state is being loaded: its own times, if it
+    /// has any, come after this, and this chip's are of another clock).
+    pub fn forget_times(&mut self) {
+        self.ready = [[0, 0]; 4];
+        self.pre_ok = [[0, 0]; 4];
+    }
+
     /// For the board: this chip gave the bus away (HM 7.10). "Both banks will become
     /// inactive even in the bank active mode ... after the bus is released by bus
-    /// arbitration" (HM 7.5.6); the precharge's own states are not modelled.
+    /// arbitration" (HM 7.5.6); the precharge's own states are not modelled. Nor are idle
+    /// cycles put after it: "an empty cycle is inserted for arbitration" (HM 7.9).
     pub fn bus_released(&mut self) {
         self.close_banks();
+        self.idle_area = -1;
     }
 
     /// A burst read of ``address`` wanted at ``clock``: (its first state, its command
@@ -637,10 +658,18 @@ impl<B: Bus> Sh7604<B> {
         self.bsc_schedule_refresh();
     }
 
+    /// ``Bsc.forget_times`` and the chip's refresh end: no bank or refresh holds the bus
+    /// (a state is being loaded: its own times, if it has any, come after this).
+    pub(crate) fn bsc_forget_times(&mut self) {
+        self.bsc.forget_times();
+        self.refresh_end = 0;
+    }
+
     /// Each area's two banks (open row, ready, precharge allowed), CMF as last read,
     /// then the chip's refresh fields (``refresh_end``, ``bsc_due``, core.rs) and the
     /// next request not yet made (``refresh_at``: one already due at a step boundary is
-    /// made at the next step's start, and the registers alone give the match after it).
+    /// made at the next step's start, and the registers alone give the match after it),
+    /// then the last read's area and end (``idle_area``, ``idle_from``).
     pub(crate) fn bsc_internal(&self) -> Vec<i64> {
         let mut out: Vec<i64> = Vec::new();
         for area in 0..4 {
@@ -652,6 +681,8 @@ impl<B: Bus> Sh7604<B> {
         out.push(self.refresh_end);
         out.push(self.bsc_due);
         out.push(self.bsc.refresh_at);
+        out.push(self.bsc.idle_area);
+        out.push(self.bsc.idle_from);
         out
     }
 
@@ -666,5 +697,7 @@ impl<B: Bus> Sh7604<B> {
         self.refresh_end = values[25];
         self.bsc_due = values[26];
         self.bsc.refresh_at = values[27];
+        self.bsc.idle_area = values[28];
+        self.bsc.idle_from = values[29];
     }
 }

@@ -568,6 +568,7 @@ fn main() {
                 Some(other) => panic!("timing must be \"pipeline\" or \"instruction\", not {other}"),
             },
             sdram_refresh: o.get("sdram_refresh").map(truthy).unwrap_or(true),
+            read_cycles: o.get("read_cycles").map(truthy).unwrap_or(true),
         };
         let slice = scenario.get("slice").map(num).unwrap_or(0) as u64;
         let out = Out { text: Vec::new(), slice, crc: 0, lines: 0, number: 0 };

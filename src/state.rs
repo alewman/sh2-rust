@@ -9,8 +9,9 @@ use crate::module::ModuleState;
 
 /// Raised when what a [`ChipState`] holds changes: ``internal``'s integers have no names,
 /// so a state of another layout cannot be read. 1 stands for every state from before the
-/// number (until 2026-12-23); 2 has the watchdog's two read latches.
-pub const STATE_VERSION: u32 = 2;
+/// number (until 2026-12-23); 2 has the watchdog's two read latches; 3 the bus
+/// controller's last read, for the idle cycles.
+pub const STATE_VERSION: u32 = 3;
 
 /// The SH7604 at a step boundary.
 ///

@@ -37,6 +37,14 @@
 //!   accesses do not wait. A CCR write that arrives while a write is buffered takes
 //!   effect when that write's cycles end, and cache hits use the old lines meanwhile
 //!   (U9: DN's hardware values; C20). DMA writes are not buffered here (rung 5).
+//! - **The read cycles** (HM 7.11.2, 7.9; docs/read-cycles.md, U26): a CPU read or fetch
+//!   that does not ask the cache (a cache-through read, a fetch with the cache off, TAS.B)
+//!   costs one state before its bus cycle (``through_read``); a cache miss costs one to
+//!   search before the fill; after a read the BSC keeps WCR's idle states before a read of
+//!   another area or any write (``idle``). Behind a buffered write the state comes after
+//!   the write's end. DMA pays rule 3 and not rule 1; an external vector fetch pays none.
+//!   ``read_cycles: false`` leaves all three out. A callback reads ``access_width``.
+//!   On-chip module reads have none (HM 7.11.2 names them; docs/read-cycles.md says why).
 //! - **Synchronous DRAM and refresh** (HM 7.5; bsc.rs has the shapes). A read of an
 //!   SDRAM area is one burst, a write a single write, with the states the BSC gives by
 //!   row and bank; a line fill is one burst, still one callback per port cycle. Refresh
@@ -386,16 +394,10 @@ impl<B: Bus> Sh7604<B> {
             if self.cache.enabled {
                 return self.cache_read(address, 32, FETCH);
             }
-            if self.observe {
-                self.bus.observe(address, 32, FETCH | THROUGH);
-            }
-            return self.bus_read(address, 32, FETCH | THROUGH);
+            return self.through_read(address, 32, FETCH | THROUGH);
         }
         if space == 1 {
-            if self.observe {
-                self.bus.observe(address, 32, FETCH | THROUGH);
-            }
-            return self.bus_read(address, 32, FETCH | THROUGH);
+            return self.through_read(address, 32, FETCH | THROUGH);
         }
         if space == 6 {
             return self.cache.get(address & 0xFFC, 32);
@@ -461,10 +463,7 @@ impl<B: Bus> Sh7604<B> {
             if self.p_ma_left != 0 {
                 self.ma_next();
             }
-            if self.observe {
-                self.bus.observe(address, 8, THROUGH);
-            }
-            let value = self.bus_read(address, 8, THROUGH);
+            let value = self.through_read(address, 8, THROUGH);
             if self.p_ma_left != 0 {
                 self.ma_next();
             }
@@ -496,16 +495,10 @@ impl<B: Bus> Sh7604<B> {
             if self.cache.enabled {
                 return self.cache_read(address, width, DATA);
             }
-            if self.observe {
-                self.bus.observe(address, width, THROUGH);
-            }
-            return self.bus_read(address, width, THROUGH);
+            return self.through_read(address, width, THROUGH);
         }
         if space == 1 {
-            if self.observe {
-                self.bus.observe(address, width, THROUGH);
-            }
-            return self.bus_read(address, width, THROUGH);
+            return self.through_read(address, width, THROUGH);
         }
         if space == 7 {
             return self.onchip_read(address, width);
@@ -592,6 +585,7 @@ impl<B: Bus> Sh7604<B> {
             if self.ccr_at != 0 {
                 self.settle_ccr();
                 if !self.cache.enabled {
+                    self.clock += self.read_extra;
                     return self.bus_read(address, width, kind | THROUGH);
                 }
                 let way = self.cache.lookup(address);
@@ -603,6 +597,9 @@ impl<B: Bus> Sh7604<B> {
                 }
             }
         }
+        // DOC: HM 7.11.2, figure 8.4: the CPU "first takes a cycle to find the cache"; on a
+        // miss the internal bus starts after it. After the buffered write: ``through_read``.
+        self.clock += self.read_extra;
         if self.cache.ccr & (if kind & FETCH != 0 { CCR_ID } else { CCR_OD }) != 0 {
             // ID/OD: "the missed address data is read and directly transferred to the
             // CPU" without replacing (HM 8.4.5).
@@ -616,6 +613,10 @@ impl<B: Bus> Sh7604<B> {
         if self.clock >= self.bsc_due {
             self.refresh_before();
         }
+        if self.bsc.idle_area >= 0 {
+            self.idle(area, false);
+        }
+        self.access_width = 32;
         if self.bsc.sdram[area] {
             self.sdram_fill(base, line, address, kind, area);
         } else {
@@ -641,6 +642,10 @@ impl<B: Bus> Sh7604<B> {
                 flag = 0;
             }
         }
+        if self.idle_cycles {
+            self.bsc.idle_area = area as i64;
+            self.bsc.idle_from = self.clock;
+        }
         if self.clock >= self.bsc_due {
             self.refresh_after();
         }
@@ -648,6 +653,40 @@ impl<B: Bus> Sh7604<B> {
     }
 
     // -- the external bus (through the BSC) -------------------------------------------
+
+    /// A CPU read that does not ask the cache (HM 8.4.3), or a fetch.
+    ///
+    /// DOC: HM 7.11.2: "after an extra cycle is added to determine the cycle, the read
+    /// cycle is started through the internal bus" (figures 8.6, 8.7). Behind a buffered
+    /// write it comes after the write's end, not beside it: the manual does not say, one
+    /// CPS-3's timed loops chose it (FITTED, U26).
+    fn through_read(&mut self, address: u32, width: u32, kind: u32) -> u32 {
+        if self.observe {
+            self.bus.observe(address, width, kind);
+        }
+        if self.clock < self.wb_end {
+            self.clock = self.wb_end;
+        }
+        self.clock += self.read_extra;
+        self.bus_read(address, width, kind)
+    }
+
+    /// The idle cycles after a read of ``idle_area`` (HM 7.9); called while that is the
+    /// last external access. DOC: before a read of another area or any write, WCR's IW
+    /// number for the area read, a write at least 1; states the bus was free count.
+    fn idle(&mut self, area: usize, write: bool) {
+        let mut states = self.bsc.idles[self.bsc.idle_area as usize];
+        if write {
+            if states == 0 {
+                states = 1;
+            }
+        } else if area as i64 == self.bsc.idle_area {
+            return;
+        }
+        if self.clock < self.bsc.idle_from + states {
+            self.clock = self.bsc.idle_from + states;
+        }
+    }
 
     /// One CPU or DMAC read on the external bus, split into port-width cycles.
     ///
@@ -662,6 +701,11 @@ impl<B: Bus> Sh7604<B> {
         }
         let address = address & 0x1FFFFFFF;
         let area = ((address >> 25) & 3) as usize;
+        // An external vector fetch is no CS space's cycle: no idle cycles (U26).
+        if self.bsc.idle_area >= 0 && kind & VECTOR == 0 {
+            self.idle(area, false);
+        }
+        self.access_width = width;
         let value;
         if self.bsc.sdram[area] {
             value = self.sdram_read(address, width, kind, area);
@@ -678,6 +722,10 @@ impl<B: Bus> Sh7604<B> {
                 }
                 value = v;
             }
+        }
+        if self.idle_cycles && kind & VECTOR == 0 {
+            self.bsc.idle_area = area as i64;
+            self.bsc.idle_from = self.clock;
         }
         if self.clock >= self.bsc_due {
             self.refresh_after();
@@ -728,6 +776,11 @@ impl<B: Bus> Sh7604<B> {
         }
         let address = address & 0x1FFFFFFF;
         let area = ((address >> 25) & 3) as usize;
+        if self.bsc.idle_area >= 0 {
+            self.idle(area, true);
+            self.bsc.idle_area = -1; // none after a write (HM 7.9); its cycles outlast them anyway
+        }
+        self.access_width = width;
         let sdram = self.bsc.sdram[area];
         let port = self.bsc.widths[area];
         if width <= port {
@@ -979,11 +1032,19 @@ impl<B: Bus> Sh7604<B> {
             }
             let address = address & 0x1FFFFFFF;
             let area = ((address >> 25) & 3) as usize;
+            if self.bsc.idle_area >= 0 {
+                self.idle(area, false);
+            }
+            self.access_width = 32;
             let port = self.bsc.widths[area];
             let per = (32 / port) as usize;
             let calls: Vec<(u32, u32, u32)> =
                 (0..4 * per as u32).map(|i| (address + i * (port >> 3), port, kind)).collect();
             let values = self.sdram_burst(address, &calls, area);
+            if self.idle_cycles {
+                self.bsc.idle_area = area as i64;
+                self.bsc.idle_from = self.clock;
+            }
             if self.clock >= self.bsc_due {
                 self.refresh_after();
             }

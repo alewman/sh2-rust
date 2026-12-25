@@ -49,14 +49,15 @@ fn every_form_has_its_own_handler_and_a_pipeline_class() {
 
 #[test]
 fn the_speed_loop_runs_at_the_references_states() {
-    // sh2-python, 200,000 steps of benchmarks/harness_speed.py: 378,287 states with the
-    // cache off and 266,590 with it on (at f3283c3, C22: 6 states fewer than 0d61a66's
-    // 378,293 and 266,596, the reset's two area-0 vector reads at 3 waits instead of 6).
+    // sh2-python at f6669f2, 200,000 steps of benchmarks/harness_speed.py: 490,014 states
+    // with the cache off and 266,596 with it on. Before the read cycles (f3283c3, C22)
+    // they were 378,287 and 266,590 (the reset's two area-0 vector reads at 3 waits
+    // instead of 6); the cache-on run moved by 6 states, the first fills' search states.
     let mut off = bench::setup(false);
-    assert_eq!(bench::run(&mut off, 200_000), 378_287);
+    assert_eq!(bench::run(&mut off, 200_000), 490_014);
     assert_eq!(off.chip.r[0], 0x34);
     let mut on = bench::setup(true);
-    assert_eq!(bench::run(&mut on, 200_000), 266_590);
+    assert_eq!(bench::run(&mut on, 200_000), 266_596);
 }
 
 #[test]
@@ -112,6 +113,11 @@ fn a_refresh_request_due_at_the_step_boundary_is_in_the_state() {
     // last step end).
     for cache in [false, true] {
         let mut original = bench::setup_32x(cache);
+        if !cache {
+            // The loop is periodic: at 89 counts none of its steps ends on a request (one did
+            // until the reads had their extra state, 2026-12-24); at 91 one does.
+            original.chip.write(0xFFFFFFF8, 32, 0xA55A005B);
+        }
         let mut due = false;
         for _ in 0..20_000 {
             if original.chip.pc == 0x11A {
@@ -256,8 +262,9 @@ fn board_wait_states_lengthen_the_cycle() {
     let start = h.chip.clock;
     h.chip.read(0x20000000, 32);
     // Reset WCR: area 0 long wait = 3 (BCR1.A0LW = 00, C22); 2 + 3 + 5 states, all of
-    // them the access's (the MA or IF that makes it lasts its cycles, PM 7.2.3).
-    assert_eq!(h.chip.clock - start, 2 + 3 + 5);
+    // them the access's (the MA or IF that makes it lasts its cycles, PM 7.2.3), after
+    // the read's extra state (HM 7.11.2; sh2-python tests/test_modules.py).
+    assert_eq!(h.chip.clock - start, 1 + 2 + 3 + 5);
 }
 
 #[test]
@@ -826,9 +833,10 @@ fn the_nmi_that_ends_standby_leaves_nmif_0() {
 #[test]
 fn a_state_of_another_layout_is_refused_before_anything_is_written() {
     // What `internal` holds has no names, so a state from before the watchdog's two read
-    // latches (2026-12-23) cannot be read. Fails before `version`: the registers and every
-    // module were written, then the watchdog's one value did not unpack.
-    for version in [1u32, 3] {
+    // latches (2026-12-23) or the bus controller's last read (2026-12-24) cannot be read.
+    // Fails before `version`: the registers and every module were written, then the
+    // watchdog's one value did not unpack.
+    for version in [1u32, 2] {
         let mut original = bench::setup_32x(true);
         bench::run(&mut original, 1_000);
         let saved = original.chip.capture_state();
@@ -842,7 +850,7 @@ fn a_state_of_another_layout_is_refused_before_anything_is_written() {
         let mut fresh = bench::setup_32x(true);
         let before = fresh.chip.capture_state();
         let err = fresh.chip.restore_state(&old).unwrap_err();
-        assert_eq!(err, format!("a state of layout {version}, this core reads 2"));
+        assert_eq!(err, format!("a state of layout {version}, this core reads 3"));
         assert_eq!(fresh.chip.capture_state(), before);
         assert_ne!(before, saved);
     }

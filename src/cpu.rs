@@ -205,6 +205,10 @@ pub struct Options {
     /// board's coarser profile: RTCNT and CMI still count, no refresh cycle is made and no
     /// bank is closed by one (bsc.rs).
     pub sdram_refresh: bool,
+    /// Whether a CPU read outside the cache costs its extra state and the BSC puts idle
+    /// cycles after reads (HM 7.11.2, 7.9; docs/read-cycles.md). Default true. False is
+    /// the programming manual's one-state memory, or a coarser profile; not hardware.
+    pub read_cycles: bool,
 }
 
 impl Default for Options {
@@ -216,6 +220,7 @@ impl Default for Options {
             observe: false,
             timing: Timing::Pipeline,
             sdram_refresh: true,
+            read_cycles: true,
         }
     }
 }
@@ -246,6 +251,12 @@ pub struct Sh7604<B: Bus> {
     /// Inside a bus callback: the board adds WAIT-pin states here (0 on entry).
     pub wait: i64,
     pub clock: i64,
+    /// Inside a data callback: the width of the access the cycle belongs to (8, 16 or 32;
+    /// a line fill's and a 16-byte DMA unit's are longwords), however narrow the port.
+    pub access_width: u32,
+    /// States before a CPU read that leaves the cache bus; whether idle cycles are made.
+    pub(crate) read_extra: i64,
+    pub(crate) idle_cycles: bool,
 
     // CPU registers (HM 2.1; values before reset are the "undefined" choice).
     pub r: [u32; 16],
@@ -371,6 +382,7 @@ impl<B: Bus> Sh7604<B> {
         }
         let u = options.undefined;
         let clock = 0;
+        let read_cycles = options.read_cycles;
         let tables = tables();
         let plans = plans();
         let mut chip = Sh7604 {
@@ -385,6 +397,9 @@ impl<B: Bus> Sh7604<B> {
             ftci: 0, // ``fti`` is the FRT's (set_fti)
             wait: 0,
             clock,
+            access_width: 0,
+            read_extra: if read_cycles { 1 } else { 0 },
+            idle_cycles: read_cycles && options.mode == Mode::Master,
             r: [u; 16],
             sr: 0xF0 | (u & 0x303),
             gbr: u,
@@ -502,6 +517,7 @@ impl<B: Bus> Sh7604<B> {
             cycle_states: self.bsc.cycle_states,
             waits: self.bsc.waits,
             wait_pin: self.bsc.wait_pin,
+            access_width: self.access_width,
             pins: self.pins(),
         };
         let value = self.bus.read(address, width, kind, &mut cx);
@@ -518,6 +534,7 @@ impl<B: Bus> Sh7604<B> {
             cycle_states: self.bsc.cycle_states,
             waits: self.bsc.waits,
             wait_pin: self.bsc.wait_pin,
+            access_width: self.access_width,
             pins: self.pins(),
         };
         self.bus.write(address, width, value, kind, &mut cx);
@@ -848,9 +865,17 @@ impl<B: Bus> Sh7604<B> {
         self.address_error = state.address_error;
         self.nmi_pending = state.nmi_pending;
         self.clock = state.clock;
+        // A state without ``internal`` says nothing of the last access: no idle cycles after
+        // it, whatever this chip did before.
+        self.bsc.idle_area = -1;
+        self.bsc_forget_times();
         if !state.pipeline.is_empty() {
             self.load_pipeline_state(&state.pipeline);
         } else {
+            // Nothing was in flight: no buffered write, no purge behind it, no multiply.
+            self.wb_end = 0;
+            self.ccr_at = 0;
+            self.p_mm_end = 0;
             self.p_slot = 0;
             self.pipeline_restart();
         }
@@ -872,6 +897,9 @@ impl<B: Bus> Sh7604<B> {
         }
         if let Some((_, values)) = internal.iter().find(|(name, _)| *name == "chip") {
             self.nmi_seen = values[0] as u32;
+        }
+        if !self.idle_cycles {
+            self.bsc.idle_area = -1; // a state from a chip that makes them, in one that does not
         }
         self.intc_update();
         self.reschedule();
