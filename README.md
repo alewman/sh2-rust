@@ -19,13 +19,16 @@ whole 32X or Saturn.
 
 ## What works, and what does not
 
-**Works.** The reference's chip at its commit `f6669f2`, but for one hook (below): all 142
+**Works.** The reference's chip at its commit `5738e25`, but for one hook (below): all 142
 instruction forms, delay slots, exceptions, interrupts; the cache; the bus state controller
 (ordinary and synchronous-DRAM cycles, refresh, the write buffer, the idle cycles after a
 read); the read cycles' extra state and a miss's search state (HM 7.11.2, 7.9; on by default,
 `Options::read_cycles = false` leaves them out); the interrupt and DMA controllers, divider,
-timer, watchdog, serial port, sleep and standby; both timing levels; a disassembler; save
-states that load into a fresh chip.
+timer, watchdog, serial port, sleep and standby; the three timing levels: the pipeline (the
+default), the instruction level, and the middle level (`Options { timing: Timing::Middle, .. }`:
+the instruction level with the load-use, fetch and multiplier stalls one instruction leaves
+the next; OBSERVED against our pipeline level, not the chip); a disassembler; save states that
+load into a fresh chip (layout 4, the timing level by name).
 
 **Not here.** The reference's debugger, console and trace tools. Its fetch filter (an optional
 hook a board can set to transform fetched instructions, added at its commit `d4afab5`) has no
@@ -98,13 +101,14 @@ whole chip state must be identical. They do not show that either matches the chi
 | 3, 4 | every pipeline figure of Hitachi's manual; the cache, write buffer and timer programs; the trap's third fetch; the read cycles (HM 7.11.2, 7.9) | 268, 44 and 106, and 204 scenarios identical |
 | 5 | generated programs with random interrupts, DMA, resets and save states, and hand-written edge cases | 165 scenarios identical |
 | 3i | rungs 3 to 5 again at the coarser timing level | 803 scenarios identical |
-| 6 | 206 one-line faults put into the code on purpose, one at a time | 201 of 201 counted were caught; 5 change nothing visible |
+| 3m | rungs 3 to 5 again at the middle timing level | 803 scenarios identical |
+| 6 | 226 one-line faults put into the code on purpose, one at a time | 221 of 221 counted were caught; 5 change nothing visible |
 
-All were last run in full on 2026-12-25 (reference `f6669f2`). Two of the faults hang instead of failing and are stopped by a time limit. [docs/status.md](docs/status.md) has every command and count.
+All were last run in full on 2026-12-25 (reference `5738e25`). Two of the faults hang instead of failing and are stopped by a time limit. [docs/status.md](docs/status.md) has every command and count.
 
 ```console
-cargo test --release      # 65 tests, needs nothing else
-scripts/ladder.sh         # format, lints, tests, rungs 0 to 5 and 3i; needs the reference (below)
+cargo test --release      # 76 tests, needs nothing else
+scripts/ladder.sh         # format, lints, tests, rungs 0 to 5, 3i and 3m; needs the reference (below)
 FAULTS=1 scripts/ladder.sh   # the same, then rung 6
 ```
 
@@ -122,7 +126,7 @@ transcribes it line by line and must match it on every bus cycle; the fast one (
 makes that faster without changing a cycle; a turbo one (sh2-rust-turbo) may reorder work but
 must keep everything a game or player can observe. So a wrong behaviour found here is not fixed
 here: it is reported to sh2-python with a way to reproduce it, fixed there, and carried down.
-This crate transcribes sh2-python commit `f6669f2` (`scripts/env.sh`). saturn-rust builds on this
+This crate transcribes sh2-python commit `5738e25` (`scripts/env.sh`). saturn-rust builds on this
 crate at `83789b0`; sega32x-rust builds on an earlier revision (docs/status.md); sh2-rust-fast
 merges from this repository. None of those three, nor sh2-rust-turbo, is public yet.
 

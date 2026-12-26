@@ -34,11 +34,18 @@ decode table; `bench.rs`, `wasm.rs` and `src/bin/` are tools of this repository.
   cycles) live on `Bsc` here (`bsc.idle_area`, `bsc.idle_from`), not on the chip: the
   reference's `BSC.bus_released()` clears the chip's field through `self.chip`, which a
   Rust `Bsc` cannot reach, so `chip.bsc.bus_released()` clears the field itself. They are
-  still serialised in the BSC's `internal` list (the chip's state layout 3).
-- `src/read_cycles_tests.rs` is the one test module inside `src/` (`#[cfg(test)]`): the
-  reference's `tests/test_read_cycles.py` and one `tests/test_state.py` test call methods
-  a Rust host does not see (`_read_fetch`, `_tas8`, `_dma_read`, the in-flight clocks), so
-  they run as unit tests of the crate.
+  still serialised in the BSC's `internal` list (added at state layout 3; layout 4 names the
+  timing level too).
+- `src/read_cycles_tests.rs` and `src/middle_tests.rs` are the test modules inside `src/`
+  (`#[cfg(test)]`): the reference's `tests/test_read_cycles.py` and one
+  `tests/test_state.py` test call methods a Rust host does not see (`_read_fetch`,
+  `_tas8`, `_dma_read`, the in-flight clocks), and `tests/test_middle.py` calls
+  `_pipeline_restart` and the in-flight carried fields, so they run as unit tests of the
+  crate. `middle_tests.rs` draws its random loops with a small xorshift generator (Rust
+  has no Python `random`), checking the same properties and the same pinned numbers; the
+  reference's CPS-3 and 32xspd middle loops and its random-program restore test are rung
+  3m's lockstep (its `rung4`, `fuzz` and `fresh` families at `middle`). `src/middle.rs` is
+  the reference's `middle.py`; `src/instruction.rs` holds the level's enum and its name.
 - Python's unbounded integers: `i64` clocks and slots, `i128` in the divider.
 
 The reference's `debug.py`, `trace.py`, `console.py` and `__main__` are tools, not

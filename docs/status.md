@@ -15,16 +15,17 @@ evidence about the real chip: that is the reference's docs/validation.md.
 
 | Check | Command | Count | Commit (reference) | Date |
 | --- | --- | --- | --- | --- |
-| Format and lints | in `scripts/ladder.sh` | clean | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| `cargo test` | `cargo test --release` | 65 passed (src/read_cycles_tests.rs 26, rung0.rs 29, frt_capture.rs 3, trap_fetch.rs 1, rung3i.rs 3, standby_instruction.rs 3) | `70a0c1b` | 2026-12-25 |
-| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| Rung 3: pipeline figures and programs; the trap's third fetch; the read cycles | `scripts/rung3.sh` | 268 of 268, 44 of 44 and 106 of 106 scenarios identical; trap plain/fresh 20 of 20 and rcrand plain/fresh 40 of 40 pairs identical | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 803 of 803 (697 + 106) | `70a0c1b` (`f6669f2`) | 2026-12-25 |
-| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 206 listed; 201 of 201 counted caught, two of them as hangs; 5 noted as changing nothing visible | `70a0c1b` (`f6669f2`) | 2026-12-25 |
+| Format and lints | in `scripts/ladder.sh` | clean | `d380e13` (`5738e25`) | 2026-12-25 |
+| `cargo test` | `cargo test --release` | 76 passed (src/read_cycles_tests.rs 26, src/middle_tests.rs 11, rung0.rs 29, frt_capture.rs 3, trap_fetch.rs 1, rung3i.rs 3, standby_instruction.rs 3) | `d380e13` | 2026-12-25 |
+| Rung 0: the decode and class tables, all 65,536 words | `scripts/rung0.sh` | 66,078 lines identical | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 1: the reference's corpus | `scripts/rung1.sh` | 16,600 of 16,600; bus lockstep identical | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 2: four MAME 0.285 traces of 32X games replayed in full, and their first 2,000,000 instructions side by side | `scripts/rung2.sh` | 129 M instructions, no unexplained difference; 4 of 4 prefixes identical | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 3: pipeline figures and programs; the trap's third fetch; the read cycles | `scripts/rung3.sh` | 268 of 268, 44 of 44 and 106 of 106 scenarios identical; trap plain/fresh 20 of 20 and rcrand plain/fresh 40 of 40 pairs identical | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 4: write buffer, purge, 32xspd's loop, Dunkley's loops; the timer's input capture | `scripts/rung4.sh` | 204 of 204 (168 + 36) | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 5: generated programs and edge cases | `SEED=1 scripts/rung5.sh`, `SEED=2 scripts/rung5.sh` | 115 of 115 and 50 of 50 | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 3i: the instruction timing level | `scripts/rung3i.sh` | 803 of 803 (697 + 106) | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 3m: the middle timing level | `scripts/rung3m.sh` | 803 of 803 (697 + 106) | `d380e13` (`5738e25`) | 2026-12-25 |
+| Rung 6: faults put in on purpose | `scripts/seeded_faults.py --jobs 2` | 226 listed; 221 of 221 counted caught, two of them as hangs; 5 noted as changing nothing visible | `d380e13` (`5738e25`) | 2026-12-25 |
 
 That scenario is a DIVU overflow whose interrupt nothing else requests (the reference's
 `test_divu_overflow_requests_its_interrupt`), with a fault of its own, 145; the whole ladder was
@@ -64,7 +65,7 @@ none was stale here.
 
 | Who | State on 2026-12-25 | Read from |
 | --- | --- | --- |
-| sh2-python (upstream) | this crate transcribes `f6669f2`, in its `main` (`5738e25`; later commits `4c1e8d8`, `5738e25` not yet carried) | `scripts/env.sh` |
+| sh2-python (upstream) | this crate transcribes `5738e25` (`main`; the middle level's two commits `4c1e8d8`, `5738e25` and the read cycles before them) | `scripts/env.sh` |
 | waiting to travel down | the reference's fetch filter (its request S2, `d4afab5`, 2026-12-07) is inside the pin's history but has no counterpart in `src/`. It is an optional hook, absent by default, so no rung exercises it | a search of `src/` for it, 2026-12-22 |
 | sh2-rust-fast | merges from this repository; its history contains `83789b0` | `git merge-base --is-ancestor` |
 | sh2-rust-turbo | merges from sh2-rust-fast; its local history did not contain `83789b0` | `git cat-file` in its checkout |
@@ -90,6 +91,98 @@ each carried. This documentation pass (2026-12-22) is on `main`.
 
 Each section below was written at the time of its change and is kept as written, apart from one
 host name replaced by "the author's machine" on 2026-12-22.
+
+## The repin to sh2-python `5738e25` (2026-12-25): the middle timing level, a state names its level, state layout 4
+
+**The pin is sh2-python `5738e2552863c7aa771071e68943c2806e74cc10`** (`scripts/env.sh`).
+`f6669f2..5738e25` carries two commits, `4c1e8d8` and `5738e25`: the third timing
+level `middle` (`src/sh2_python/middle.py`; its `docs/middle-level.md` is the record)
+and `ChipState.timing`, with the pipeline state's PC. The code is the reference's
+`src/` diff f6669f2..5738e25, transcribed literally; it adds nothing to the chip's
+claims. **Middle is OBSERVED against our own pipeline level, not against hardware, and
+no text calls it equal to the pipeline level** (the reference's rule; its evidence is
+67 of 68 MEASURED CPS-3 loops within the measured spread, with the same one outside,
+and 32xspd's loop at its 11 states).
+
+- `src/middle.rs` (new; `middle.py`): the instruction level, and three values one
+  instruction leaves the next, held in the pipeline's own fields: `p_lu_slot` (1 when
+  the last MA is in this EX's slot), `p_lu_dest` (the register it loads, a mask),
+  `p_mm_end` (the multiplier's free clock). `middle_reset`, `step_middle`,
+  `ma_next_middle`, `ma_close_middle`, `exception_middle`; `middle_new` and
+  `middle_split`. The rules: one state before EX when that slot splits (PM 7.5
+  load-use, PM 7.4 a new longword's fetch on a longword boundary or a delay slot
+  whose branch goes to a second half, not where `stall` holds the ID); one state
+  inside a multi-slot instruction whose own MA meets such a fetch; a multiplier MA
+  lasts until the running `mm` ends (PM 7.7.2); every access at its own MA slot from
+  EX (`p_ex + slot + i_extra`, the clock stepping back at the end); a fetch's first
+  state lies under an earlier slot (`clock -= 1` after it). `MAC` takes 2 states (table
+  7.2's 3, one being a split: OBSERVED). Left out as at the instruction level: overrun
+  fetches, multi-state fetches under another slot, words fetched ahead, exception
+  accesses in their own slots (`middle.py`'s docstring; the reference's
+  docs/not-kept.md has the two additions tried and not kept).
+- `src/instruction.rs`: `Timing::Middle` and `Timing::name()` (`pipeline`, `middle`,
+  `instruction`). `src/core.rs` `step`/`exception` and `src/pipeline.rs` `ma_next`
+  dispatch Middle. `src/cpu.rs`: `m_plan`, `m_split`; `Options.timing` documents the
+  level.
+- `src/pipeline.rs`: `pipeline_restart` sets `p_lu_slot` to -1; `pipeline_state`
+  appends `p_pc` (the PC the in-flight slots belong to; a host may move `pc` before a
+  capture) and `load_pipeline_state` restores it from the end of the tuple (the
+  reference's `ring[48]`), for every level.
+- `src/state.rs`, `src/cpu.rs`: `ChipState.timing` (the level's name; empty in a
+  hand-built state claims nothing), `STATE_VERSION` 4; `restore_state` refuses, before
+  writing anything, a state with something in flight that was saved at another level
+  (`a state of the "pipeline" level, this chip runs "middle"`); `capture_state` names
+  the level.
+- `src/bin/sh2-trace.rs`: the `timing: "middle"` option.
+- `src/middle_tests.rs` (`#[cfg(test)]`, 11 tests): the reference's
+  `tests/test_middle.py` transcribed, with a small xorshift generator for the random
+  loops instead of Python's `random` (the same pieces and properties: loops equal the
+  pipeline level and the instruction level differs on most; data cycles at the
+  pipeline's intervals; the pinned differences pipeline/middle/instruction 34/29/27,
+  10/12/9, 24/18/17; a line past a taken branch; a store seen at once; interrupt
+  pushes 7/9/8; the carried values in a saved state and the level's name; a moved PC
+  before a capture at every level; an exception leaves nothing carried; foreign levels
+  refused; a bare state). The reference's CPS-3 and 32xspd middle loops and its
+  random-program restore test are rung 3m's `rung4` and `fuzz`/`fresh` families at
+  middle against the reference. `tests/rung0.rs` layout 4.
+- `scripts/make_scenarios.py`: `--timing middle` (prefix `m-`); `scripts/rung3m.sh`
+  (new): rung 3m, the families of rung 3i at middle, seed 2 also `--no-refresh`;
+  `scripts/ladder.sh` runs it after rung 3i.
+- `scripts/seeded_faults.py`: the reference's 19 `middle: ...` faults and "a state
+  forgets that the host moved the PC" (20 new; 226 listed), rung 3m judged.
+- `scripts/env.sh`: `SH2_PYTHON_PIN` 5738e25.
+
+Gate, 2026-12-25 23:30:22-23:54:25 UTC (1,438.64 s, job-budget slot 1, cpus 8-15, 8 GiB
+cap with `--ulimit-v-kb 12582912`; peak 8,192.14 MiB, oom 0; PyPy 3.11; load 2.28 2.70
+3.19 at the start), at `d380e13` (docs follow):
+
+- `FAULTS=1 JOBS=4 FAULT_JOBS=2 scripts/ladder.sh`: fmt and clippy clean; cargo test
+  passed (76); rung 0 66,078 lines identical; rung 1 16,600 of 16,600 and lockstep
+  identical; rung 2 four full replays, the reference's counts unchanged (BC Racers
+  30,164,032 instructions, 25,200 interrupts injected, mame-interrupt-after-ldc=58;
+  Doom 34,555,701 / 80 / -; Knuckles' Chaotix 32,543,515 / 61 / dma-writes=1387;
+  Virtua Racing Deluxe 31,791,810 / 0 / -), and their 2,000,000-instruction prefix
+  locksteps identical (BC Racers 6,926,880 bus callbacks, the other three 6,726,309);
+  rung 3 268 of 268, 44 of 44 and 106 of 106 (62,250 lines), trap plain/fresh 20 of 20
+  and rcrand plain/fresh 40 of 40; rung 4 204 of 204; rung 5 115 of 115 and 50 of 50;
+  rung 3i 803 of 803 (92,574 lines); **rung 3m 803 of 803 (92,574 lines)**; rung 6
+  **221 of 221 counted faults caught** (226 listed; 5 equivalent, not counted: 101,
+  104, 130, "MOV.L @Rm+,Rm increments too", "BSRF writes PR before reading Rm"; first
+  catches cargo test 129, rung 0 6, rung 1 12, rung 3 19, rung 4 12, rung 5 36, rung
+  3i 5, build 1, rung 3 (hang) 1); **ladder passed**. Speed reported (load ~5.7,
+  shared machine): native best 69.9 / 75.4 / 61.6 / 68.6 M instructions/s (off / on /
+  32X off / 32X on); wasm under Node 22.19.0 37.7 / 39.8 M. The one fault first caught by
+  the build is "middle: a state does not name its level": its mutation leaves a required
+  field out of the `ChipState` literal in `capture_state_with`, which Rust refuses to
+  compile; the ladder's build rung counts it as caught.
+- The first run of this gate (at `0af493e`, 23:16:21Z) passed rungs 0-3m and was then
+  killed by job-budget's 8 GiB cgroup cap in rung 6 (`oom_kill` 1; dmesg: a
+  `middle_tests` test at 8.15 GiB RSS). The fault was not the core's: under "the
+  exception pushes PC before SR" a TRAPA in a random loop returned to a wrong PC, and
+  `data_cycles_come_at_the_pipelines_intervals`' `while R14 > 20 { step() }` ran for
+  ever, logging a cache-through access a step. `d380e13` bounds that test's waits
+  (and two others' in `middle_tests.rs`) with step caps; no verdict of the unbroken
+  code changed (cargo test 76). Logs of the first run kept as `attempt1-*`.
 
 ## The repin to sh2-python `f6669f2` (2026-12-25): the read cycles (HM 7.11.2, 7.9), a state without pipeline data, state layout 3
 
