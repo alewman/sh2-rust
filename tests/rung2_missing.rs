@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+//! The reference's tests/test_rung2.py that had no Rust test of the same content: the replay
+//! machinery (src/bin/sh2-replay.rs, the reference's validation/rung2/replay.py) on a log in
+//! MAME's format. scripts/rung2.sh replays real MAME traces and skips when there are none
+//! (they are machine-local), so without this nothing ran sh2-replay at all.
+//!
+//! `LOG` is the reference's own: sh2-python 5738e25 running the test's program and writing
+//! the log as the test does (sh2-tests/snippets-b/rung2_replay_log.py), where its replay
+//! reports 40 instructions replayed and no stop.
+
+use std::process::Command;
+
+/// The test's loop (loads, stores, a multiply, a delayed branch), 40 instructions of the
+/// reference's run: `S` the registers before each instruction and the clock, `R`/`W` its
+/// fetch (16 bits) and data accesses, as MAME's trace writes them.
+const LOG: &str = "\
+R 0 20 6000000
+R 4 20 6008000
+S 6000000 F0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 6008000 12
+R 6000000 10 D104
+R 6000014 20 6001000
+S 6000002 F0 0 0 0 0 0 0 6001000 0 0 0 0 0 0 0 0 0 0 0 0 0 6008000 32
+R 6000002 10 E205
+S 6000004 F0 0 0 0 0 0 0 6001000 5 0 0 0 0 0 0 0 0 0 0 0 0 6008000 32
+R 6000004 10 6316
+R 6001000 20 10203
+S 6000006 F0 0 0 0 0 0 0 6001004 5 10203 0 0 0 0 0 0 0 0 0 0 0 6008000 50
+R 6000006 10 2132
+W 6001004 20 10203
+S 6000008 F0 0 0 0 0 0 0 6001004 5 10203 0 0 0 0 0 0 0 0 0 0 0 6008000 60
+R 6000008 10 337
+S 600000A F0 0 0 0 0 40A0C09 0 6001004 5 10203 0 0 0 0 0 0 0 0 0 0 0 6008000 78
+R 600000A 10 4210
+S 600000C F0 0 0 0 0 40A0C09 0 6001004 4 10203 0 0 0 0 0 0 0 0 0 0 0 6008000 78
+R 600000C 10 8FFB
+S 600000E F0 0 0 0 0 40A0C09 0 6001004 4 10203 0 0 0 0 0 0 0 0 0 0 0 6008000 79
+R 600000E 10 7301
+S 6000006 F0 0 0 0 0 40A0C09 0 6001004 4 10204 0 0 0 0 0 0 0 0 0 0 0 6008000 97
+R 6000006 10 2132
+W 6001004 20 10204
+S 6000008 F0 0 0 0 0 40A0C09 0 6001004 4 10204 0 0 0 0 0 0 0 0 0 0 0 6008000 107
+R 6000008 10 337
+S 600000A F0 0 0 0 0 40C1010 0 6001004 4 10204 0 0 0 0 0 0 0 0 0 0 0 6008000 125
+R 600000A 10 4210
+S 600000C F0 0 0 0 0 40C1010 0 6001004 3 10204 0 0 0 0 0 0 0 0 0 0 0 6008000 125
+R 600000C 10 8FFB
+S 600000E F0 0 0 0 0 40C1010 0 6001004 3 10204 0 0 0 0 0 0 0 0 0 0 0 6008000 126
+R 600000E 10 7301
+S 6000006 F0 0 0 0 0 40C1010 0 6001004 3 10205 0 0 0 0 0 0 0 0 0 0 0 6008000 144
+R 6000006 10 2132
+W 6001004 20 10205
+S 6000008 F0 0 0 0 0 40C1010 0 6001004 3 10205 0 0 0 0 0 0 0 0 0 0 0 6008000 154
+R 6000008 10 337
+S 600000A F0 0 0 0 0 40E1419 0 6001004 3 10205 0 0 0 0 0 0 0 0 0 0 0 6008000 172
+R 600000A 10 4210
+S 600000C F0 0 0 0 0 40E1419 0 6001004 2 10205 0 0 0 0 0 0 0 0 0 0 0 6008000 172
+R 600000C 10 8FFB
+S 600000E F0 0 0 0 0 40E1419 0 6001004 2 10205 0 0 0 0 0 0 0 0 0 0 0 6008000 173
+R 600000E 10 7301
+S 6000006 F0 0 0 0 0 40E1419 0 6001004 2 10206 0 0 0 0 0 0 0 0 0 0 0 6008000 191
+R 6000006 10 2132
+W 6001004 20 10206
+S 6000008 F0 0 0 0 0 40E1419 0 6001004 2 10206 0 0 0 0 0 0 0 0 0 0 0 6008000 201
+R 6000008 10 337
+S 600000A F0 0 0 0 0 4101824 0 6001004 2 10206 0 0 0 0 0 0 0 0 0 0 0 6008000 219
+R 600000A 10 4210
+S 600000C F0 0 0 0 0 4101824 0 6001004 1 10206 0 0 0 0 0 0 0 0 0 0 0 6008000 219
+R 600000C 10 8FFB
+S 600000E F0 0 0 0 0 4101824 0 6001004 1 10206 0 0 0 0 0 0 0 0 0 0 0 6008000 220
+R 600000E 10 7301
+S 6000006 F0 0 0 0 0 4101824 0 6001004 1 10207 0 0 0 0 0 0 0 0 0 0 0 6008000 238
+R 6000006 10 2132
+W 6001004 20 10207
+S 6000008 F0 0 0 0 0 4101824 0 6001004 1 10207 0 0 0 0 0 0 0 0 0 0 0 6008000 248
+R 6000008 10 337
+S 600000A F0 0 0 0 0 4121C31 0 6001004 1 10207 0 0 0 0 0 0 0 0 0 0 0 6008000 266
+R 600000A 10 4210
+S 600000C F1 0 0 0 0 4121C31 0 6001004 0 10207 0 0 0 0 0 0 0 0 0 0 0 6008000 266
+R 600000C 10 8FFB
+S 600000E F1 0 0 0 0 4121C31 0 6001004 0 10207 0 0 0 0 0 0 0 0 0 0 0 6008000 267
+R 600000E 10 7301
+S 6000010 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 276
+R 6000010 10 AFFE
+S 6000012 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 277
+R 6000012 10 9
+S 6000010 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 287
+R 6000010 10 AFFE
+S 6000012 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 288
+R 6000012 10 9
+S 6000010 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 298
+R 6000010 10 AFFE
+S 6000012 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 299
+R 6000012 10 9
+S 6000010 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 309
+R 6000010 10 AFFE
+S 6000012 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 310
+R 6000012 10 9
+S 6000010 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 320
+R 6000010 10 AFFE
+S 6000012 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 321
+R 6000012 10 9
+S 6000010 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 331
+R 6000010 10 AFFE
+S 6000012 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 332
+R 6000012 10 9
+S 6000010 F1 0 0 0 0 4121C31 0 6001004 0 10208 0 0 0 0 0 0 0 0 0 0 0 6008000 342
+";
+
+#[test]
+fn replay_of_a_log_in_mames_format() {
+    // A loop with loads, stores, a multiply and a delayed branch; the "MAME" log is written
+    // from the reference's own run: fetches as 16-bit reads, data as their sizes.
+    let Some(replay) = option_env!("CARGO_BIN_EXE_sh2-replay") else {
+        return; // built without the `tools` feature: there is no sh2-replay to run
+    };
+    assert_eq!(LOG.lines().count(), 90);
+    let log = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("rung2_missing-master.log");
+    std::fs::write(&log, LOG).unwrap();
+    let done = Command::new(replay).arg(&log).output().unwrap();
+    let report = String::from_utf8(done.stdout).unwrap();
+    // report["stopped_at"] is None and report["replayed"] == 40
+    assert!(report.contains(" \"stopped_at\": null"), "{report}");
+    assert!(report.contains(" \"replayed\": 40,"), "{report}");
+    assert!(done.status.success(), "{report}");
+}
